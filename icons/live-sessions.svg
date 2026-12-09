@@ -1,14 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-    <!-- Live Sessions: a window (session) kept as a bookmark (ribbon), live (green dot) -->
-    <defs>
-        <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#4263eb" />
-            <stop offset="1" stop-color="#7048e8" />
-        </linearGradient>
-    </defs>
-    <rect x="2" y="2" width="92" height="92" rx="22" fill="url(#tile)" />
-    <rect x="15" y="25" width="62" height="50" rx="8" fill="none" stroke="#fff" stroke-width="7" />
-    <path d="M15 40 H77" stroke="#fff" stroke-width="7" />
-    <circle cx="31" cy="58" r="7" fill="#51cf66" />
-    <path d="M55 14 H75 V54 L65 46 L55 54 Z" fill="#ffc53d" stroke="#5a3fd6" stroke-width="5" stroke-linejoin="round" />
+  <!-- Live Sessions: a stack of tab cards (windows) kept as a bookmark (ribbon) -->
+  <defs>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe066"/><stop offset="1" stop-color="#f59f00"/></linearGradient>
+  </defs>
+  <g stroke="#1e293b" stroke-width="4" stroke-linejoin="round">
+    <rect x="14" y="16" width="48" height="66" rx="8" fill="url(#teal)" transform="rotate(-15 38 82)"/>
+    <rect x="34" y="16" width="48" height="66" rx="8" fill="url(#blue)" transform="rotate(15 58 82)"/>
+    <rect x="23" y="12" width="50" height="72" rx="8" fill="#fff"/>
+  </g>
+  <circle cx="34" cy="31" r="5.5" fill="#f03e3e"/><rect x="43" y="28" width="22" height="6" rx="3" fill="#ced4da"/>
+  <circle cx="34" cy="48" r="5.5" fill="#4c6ef5"/><rect x="43" y="45" width="17" height="6" rx="3" fill="#ced4da"/>
+  <circle cx="34" cy="65" r="5.5" fill="#40c057"/><rect x="43" y="62" width="20" height="6" rx="3" fill="#ced4da"/>
+  <path d="M57 4 H73 V38 L65 31 L57 38 Z" fill="url(#gold)" stroke="#1e293b" stroke-width="4" stroke-linejoin="round"/>
 </svg>
