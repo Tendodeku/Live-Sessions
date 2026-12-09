@@ -50,8 +50,10 @@ async function loadSettings() {
 async function insertShortcuts() {
     const shortcutDict = await Shortcut.getDict();
     for (const $shortcut of QSA('[data-shortcut]')) {
-        const { shortcut } = shortcutDict[$shortcut.dataset.shortcut];
-        if ($shortcut.innerText !== shortcut)
+        const shortcut = shortcutDict[$shortcut.dataset.shortcut]?.shortcut;
+        if (!shortcut)
+            $shortcut.replaceChildren(Object.assign(document.createElement('span'), { className: 'muted', textContent: 'not set' }));
+        else if ($shortcut.innerText !== shortcut)
             $shortcut.replaceChildren(Shortcut.formatHTML(shortcut));
     }
 }

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Live Sessions</title>
+    <link rel="icon" type="image/svg" href="../icons/live-sessions.svg">
+    <link rel="stylesheet" href="../base.css">
+    <link rel="stylesheet" href="prompt.css">
+  </head>
+  <body>
+    <form id="form">
+      <label for="name" id="text">Window name</label>
+      <input id="name" type="text" autocomplete="off" spellcheck="false">
+      <small id="hint"></small>
+      <div class="buttons">
+        <button type="button" id="cancel">Cancel</button>
+        <button type="submit" id="ok" class="primary">OK</button>
+      </div>
+    </form>
+    <script src="../theme.js" type="module"></script>
+    <script src="prompt.js" type="module"></script>
+  </body>
+</html>

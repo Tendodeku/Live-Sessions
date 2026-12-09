@@ -42,6 +42,7 @@ const bookmarks = {
     update: async (id, { title, url }) => { const n = B.nodes.get(id); if (title !== undefined) n.title = title; if (url) n.url = url; return copy(n); },
     move: async (id, { parentId, index }) => { const n = B.nodes.get(id); const old = n.parentId; insertAt(n, parentId ?? old, index); reindex(old); return copy(n); },
     remove: async id => { const n = B.nodes.get(id); if (kids(id).length) throw new Error('not empty'); B.nodes.delete(id); reindex(n.parentId); },
+    getSubTree: async id => { const tree = x => { const n = copy(B.nodes.get(x)); if (n.type === 'folder') n.children = kids(x).map(c => tree(c.id)); return n; }; return [tree(id)]; },
     search: async ({ title }) => [...B.nodes.values()].filter(n => n.title === title).map(copy),
     removeTree: async id => { const n = B.nodes.get(id); const del = x => { kids(x).forEach(c => del(c.id)); B.nodes.delete(x); }; del(id); reindex(n.parentId); },
 };
@@ -68,7 +69,7 @@ globalThis.browser = {
     bookmarks,
     windows: {
         get: async (id, opts) => { const w = W.windows.get(id); if (!w) throw new Error('no window'); return { ...w, tabs: opts?.populate ? w.tabs.map(t => ({ ...t })) : undefined }; },
-        getAll: async () => [...W.windows.values()].map(w => ({ ...w })),
+        getAll: async () => [...W.windows.values()].map(w => ({ ...w, title: `${w.tabs[0]?.title ?? ''} — Mozilla Firefox` })),
         create: async () => {
             const id = W.nextWindow++;
             addWindow({ id, urls: ['about:newtab'] });
@@ -96,6 +97,8 @@ globalThis.browser = {
             }
         },
         update: async (id, info) => ({ id, ...info }),
+        query: async ({ windowId }) => (W.windows.get(windowId)?.tabs ?? []).map(t => ({ ...t })),
+        get: async id => { for (const w of W.windows.values()) { const t = w.tabs.find(t => t.id === id); if (t) return { ...t }; } throw new Error('no tab'); },
     },
     sessions: {
         getWindowValue: async (id, k) => W.values.get(id)?.[k],
@@ -113,6 +116,7 @@ globalThis.browser = {
                     if (Array.isArray(keys)) return Object.fromEntries(keys.filter(k => k in d).map(k => [k, d[k]]));
                     return Object.fromEntries(Object.entries(keys).map(([k, def]) => [k, k in d ? d[k] : def]));
                 },
+                remove: async keys => { for (const k of [].concat(keys)) delete d[k]; },
                 set: async obj => {
                     const changes = {};
                     for (const [k, v] of Object.entries(obj)) { changes[k] = { oldValue: d[k], newValue: v }; d[k] = v; }
@@ -457,6 +461,125 @@ await test('setting up a Tab Stash folder moves it into this device and keeps it
     closeWindow(windowId);
     await sleep(300);
     await assert.rejects(Mirror2.adopt(outside.id, 'Nope'), /inside the Live Sessions folder/);
+});
+
+// ── Safety nets, merging, tidying, backup ──
+const History = await import('../background/history.js');
+let histWindowId, histLsid, histFolderId;
+
+await test('a version is kept when many tabs close at once, and can be opened or restored', async () => {
+    const five = ['1', '2', '3', '4', '5'].map(n => ({ title: `Page ${n}`, url: `https://h${n}.example/` }));
+    histWindowId = await Mirror2.openCopy({ bookmarks: five }, 'History test');
+    await sleep(DEBOUNCE);
+    histLsid = W.values.get(histWindowId).lsId;
+    histFolderId = folderNamed('History test').id;
+    assert.equal(urlsIn(B.nodes.get(histFolderId)).length, 5);
+    const w = W.windows.get(histWindowId);
+    await browser.tabs.remove(w.tabs.slice(1).map(t => t.id)); // 4 of 5 tabs gone
+    await sleep(DEBOUNCE);
+    assert.equal(urlsIn(B.nodes.get(histFolderId)).length, 1);
+    const versions = await History.getVersions(histLsid);
+    assert.equal(versions.length, 1);
+    assert.equal(versions[0].tabs.length, 5);
+    const copyId = await Mirror2.restoreVersion(histLsid, versions[0].time, 'copy');
+    assert.equal(W.windows.get(copyId).tabs.length, 5);
+    assert.equal(W.values.get(copyId).givenName, undefined, 'opened as unsaved');
+    closeWindow(copyId);
+    const added = await Mirror2.restoreVersion(histLsid, versions[0].time, 'add');
+    assert.equal(added, 4);
+    await assert.rejects(Mirror2.restoreVersion(histLsid, versions[0].time, 'replace'), /Close the window/);
+    closeWindow(histWindowId);
+    await sleep(300);
+    await bookmarks.removeTree(kids(histFolderId)[0].id); // Change it while closed
+    assert.equal(await Mirror2.restoreVersion(histLsid, versions[0].time, 'replace'), 5);
+    assert.equal(urlsIn(B.nodes.get(histFolderId)).length, 5);
+});
+
+await test('deleted saved windows go to Recently deleted and can be restored', async () => {
+    const before = kids(histFolderId).map(n => n.url);
+    const title = B.nodes.get(histFolderId).title;
+    await Mirror2.deleteSaved(histFolderId);
+    assert.equal(B.nodes.has(histFolderId), false);
+    const [entry] = await History.getTrash();
+    assert.equal(entry.name, 'History test');
+    await assert.rejects(Mirror2.deleteSaved(outside.id), /Only saved windows/);
+    const folder = await Mirror2.restoreDeleted(entry.id);
+    assert.equal(folder.parentId, device().id);
+    assert.equal(folder.title, title, 'same name and lsid');
+    assert.deepEqual(urlsIn(folder), before);
+    assert.equal((await History.getTrash()).length, 0);
+    histFolderId = folder.id;
+});
+
+await test("another device's tabs can be merged in; duplicates removed", async () => {
+    const laptop = await bookmarks.create({ parentId: root().id, title: 'Laptop' });
+    const other = await bookmarks.create({ parentId: laptop.id, title: 'History test {"lsid":"laptop0001"}' });
+    await bookmarks.create({ parentId: other.id, title: 'Page 1', url: 'https://h1.example/' });
+    await bookmarks.create({ parentId: other.id, title: 'New one', url: 'https://new.example/' });
+    assert.equal(await Mirror2.mergeFrom(other.id, { folderId: histFolderId }), 1);
+    assert.ok(urlsIn(B.nodes.get(histFolderId)).includes('https://new.example/'));
+    assert.equal(await Mirror2.mergeFrom(other.id, { folderId: histFolderId }), 0, 'nothing new the second time');
+    await bookmarks.create({ parentId: histFolderId, title: 'Again', url: 'https://h2.example/' });
+    assert.equal(await Mirror2.removeDuplicates({ folderId: histFolderId }), 1);
+    addWindow({ id: 300, urls: ['https://d.example/', 'https://e.example/', 'https://d.example/', 'about:newtab', 'about:newtab'] });
+    assert.equal(await Mirror2.removeDuplicates({ windowId: 300 }), 1, 'new-tab pages are left alone');
+    assert.deepEqual(W.windows.get(300).tabs.map(t => t.url), ['https://d.example/', 'https://e.example/', 'about:newtab', 'about:newtab']);
+});
+
+await test('tabs and links can be saved into a closed saved window', async () => {
+    const tabId = W.windows.get(300).tabs[1].id; // e.example
+    const before = urlsIn(B.nodes.get(histFolderId)).length;
+    assert.equal(await Mirror2.saveToFolder(histFolderId, { tabIds: [tabId] }), 1);
+    assert.equal(W.windows.get(300).tabs.some(t => t.id === tabId), false, 'tab closed');
+    assert.equal(await Mirror2.saveToFolder(histFolderId, { links: [{ url: 'https://link.example/', title: 'A link' }] }), 1);
+    const urls = urlsIn(B.nodes.get(histFolderId));
+    assert.equal(urls.length, before + 2);
+    assert.ok(urls.includes('https://e.example/') && urls.includes('https://link.example/'));
+    await assert.rejects(Mirror2.saveToFolder(outside.id, { links: [] }), /saved windows/);
+});
+
+await test('a backup exports every device and imports as folders to set up', async () => {
+    const backup = await Mirror2.exportBackup();
+    assert.equal(backup.format, Mirror2.BACKUP_FORMAT);
+    assert.ok(backup.folders.some(f => f.title === 'Laptop'));
+    const count = await Mirror2.importBackup(JSON.parse(JSON.stringify(backup)));
+    assert.ok(count >= 2);
+    const holder = kids(root().id).find(n => n.title.startsWith('Imported '));
+    assert.ok(holder);
+    for (const folder of kids(holder.id))
+        assert.equal(Mirror2.parseFolderTitle(folder.title)[1], null, 'imported windows have no lsid');
+    assert.ok(kids(holder.id).some(f => f.title === 'History test' && urlsIn(f).includes('https://link.example/')));
+    await assert.rejects(Mirror2.importBackup({ hello: 1 }), /not a Live Sessions backup/);
+});
+
+await test('right-click menu lists windows and saved windows, and moves a tab into a saved window', async () => {
+    const items = new Map();
+    browser.menus = {
+        create: props => { items.set(props.id, { ...props }); },
+        remove: async id => { items.delete(id); },
+        update: async (id, props) => { Object.assign(items.get(id) ?? {}, props); },
+        refresh: () => {},
+    };
+    browser.sidebarAction = { open: async () => {} };
+    const LsMenu = await import('../background/ls.menu.js');
+    LsMenu.init();
+    assert.ok(items.has('ls') && items.has('ls-move') && items.has('ls-stash'));
+    addWindow({ id: 301, name: 'Menu test', urls: ['https://m1.example/', 'https://m2.example/'] });
+    const tab = { ...W.windows.get(301).tabs[0], highlighted: false, incognito: false };
+    assert.equal(await LsMenu.handleShow({ contexts: ['tab'], menuIds: ['ls'] }, tab), true);
+    const children = parentId => [...items.values()].filter(i => i.parentId === parentId && i.type !== 'separator').map(i => i.title);
+    assert.ok(children('ls-move').includes('T:https://d.example/'), 'other open windows listed by title');
+    assert.ok(!children('ls-move').includes('T:https://m1.example/'), 'not its own window');
+    assert.ok(children('ls-move').includes('History test (saved, closed)'));
+    assert.ok(children('ls-open').includes('History test'));
+    assert.equal(items.get('ls-name').title, '&Rename "Menu test"…');
+    const before = urlsIn(B.nodes.get(histFolderId)).length;
+    assert.equal(await LsMenu.handleClick({ menuItemId: `ls-move:f:${histFolderId}`, modifiers: [] }, tab), true);
+    assert.equal(urlsIn(B.nodes.get(histFolderId)).length, before + 1);
+    assert.equal(W.windows.get(301).tabs.length, 1, 'tab moved out of the window');
+    assert.equal(await LsMenu.handleClick({ menuItemId: 'other', modifiers: [] }, tab), false, 'leaves other menus alone');
+    await LsMenu.finishPrompt({ action: 'name', windowId: 301 }, 'Trip');
+    assert.equal(W.values.get(301).givenName, 'Trip 2', 'names stay unique among open windows');
 });
 
 await test('the Live Sessions folder is found wherever it is moved', async () => {

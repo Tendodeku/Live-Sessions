@@ -17,6 +17,7 @@ import * as StashProp from './stash.prop.js';
 import { deplaceholderize } from './action.auto.js';
 import * as Action from './action.js';
 import completeUpdate from './update.js';
+import * as History from './history.js';
 
 /** @import { WindowId, BNodeId, BNode, Tab, Window } from '../types.js' */
 
@@ -267,6 +268,8 @@ async function syncWindow(windowId, force = false) {
     const folder = await ensureWindowFolder(lsid, name);
     if (frozen())
         return; // Started closing while we were busy
+    const newCount = window.tabs.filter(tab => !SKIPPED_URLS.has(deplaceholderize(tab.url))).length;
+    await History.beforeWrite(lsid, name, folder.id, newCount).catch(e => console.warn('Mirror: cannot keep a version', e));
     await writeTabs(window.tabs, folder.id, windowId, force);
 }
 
@@ -676,11 +679,12 @@ export async function setStashed(folderId, stashed) {
  * @param {Object} source
  * @param {BNodeId[]} [source.folderIds] - Saved windows to copy (their tabs are merged, repeated URLs skipped)
  * @param {WindowId} [source.windowId] - Open window to duplicate
+ * @param {{ title: string, url?: string }[]} [source.bookmarks] - Bookmark data to open (e.g. a saved version)
  * @param {string} [name]
  * @returns {Promise<WindowId>}
  */
-export async function openCopy({ folderIds, windowId: sourceWindowId }, name = '') {
-    /** @type {{ title: string, url: string }[]} */ let items = [];
+export async function openCopy({ folderIds, windowId: sourceWindowId, bookmarks }, name = '') {
+    /** @type {{ title: string, url: string }[]} */ let items = bookmarks?.filter(b => b.url) ?? [];
     let incognito = false;
     if (sourceWindowId) {
         const window = await browser.windows.get(sourceWindowId, { populate: true });
@@ -727,6 +731,259 @@ export async function openCopy({ folderIds, windowId: sourceWindowId }, name = '
     }
     console.info(`Mirror: opened a copy (${items.length} tabs) as window ${windowId}${name ? ` named "${name}"` : ''}`);
     return windowId;
+}
+
+// ─── Versions, recently deleted, merging, tidying (used by the manager and menus) ──
+
+/**
+ * Asks Firefox rather than trusting `mirroredWindows`, which can lag behind while windows open and close.
+ * @param {string} lsid
+ * @returns {Promise<WindowId?>} The open window mirroring into this lsid, if any
+ */
+async function windowIdOfLsid(lsid) {
+    for (const window of await browser.windows.getAll())
+        if (await browser.sessions.getWindowValue(window.id, LSID_KEY).catch(() => null) === lsid)
+            return window.id;
+    return null;
+}
+
+/**
+ * @returns {Promise<Set<string>>} The lsids of all open windows
+ */
+export async function getOpenLsidSet() {
+    const windows = await browser.windows.getAll();
+    const lsids = await Promise.all(windows.map(window => browser.sessions.getWindowValue(window.id, LSID_KEY).catch(() => null)));
+    return new Set(lsids.filter(Boolean));
+}
+
+/**
+ * Put a saved version back.
+ * - 'copy': open it as an unsaved window.
+ * - 'replace': make the saved window's tabs match the version (only while the window is closed). The tabs it had are kept as a version first.
+ * - 'add': open the version's tabs that the open window doesn't have.
+ * @param {string} lsid
+ * @param {number} time - Identifies the version
+ * @param {'copy' | 'replace' | 'add'} mode
+ * @returns {Promise<number | WindowId>} Window id for 'copy'; number of tabs added for 'add'; tab count for 'replace'
+ */
+export async function restoreVersion(lsid, time, mode) {
+    const version = (await History.getVersions(lsid)).find(v => v.time === time);
+    if (!version)
+        throw new Error('That version is no longer kept');
+    if (mode === 'copy')
+        return openCopy({ bookmarks: version.tabs });
+    const windowId = await windowIdOfLsid(lsid);
+    if (mode === 'add') {
+        if (!windowId)
+            throw new Error('The window is not open');
+        return addMissingTabs(version.tabs, windowId);
+    }
+    if (windowId)
+        throw new Error('Close the window first, or add the missing tabs instead');
+    const folder = await findWindowFolder(lsid);
+    if (!folder)
+        throw new Error('The saved window was not found');
+    await History.beforeWrite(lsid, parseFolderTitle(folder.title)[0], folder.id, 0); // Keep what's there now
+    for (const node of await browser.bookmarks.getChildren(folder.id))
+        if (node.url)
+            await browser.bookmarks.remove(node.id);
+    await History.createBookmarks(version.tabs, folder.id);
+    return version.tabs.length;
+}
+
+/**
+ * Put a deleted saved window back into this device's folder. If its lsid is in use again, it gets a new one.
+ * @param {string} id
+ * @returns {Promise<BNode>}
+ */
+export async function restoreDeleted(id) {
+    const entry = await History.takeFromTrash(id);
+    if (!entry)
+        throw new Error('That window is no longer kept');
+    let [name, lsid, stashed] = parseFolderTitle(entry.title);
+    if (!lsid || await findWindowFolder(lsid) || await windowIdOfLsid(lsid))
+        lsid = newLsid();
+    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name || entry.name, lsid, { stashed }) });
+    await History.createBookmarks(entry.children, folder.id);
+    return folder;
+}
+
+/**
+ * Delete a saved window's folder, keeping it in Recently deleted. Only folders inside Live Sessions.
+ * @param {BNodeId} folderId
+ */
+export async function deleteSaved(folderId) {
+    const [folder, { rootId }] = await Promise.all([getNode(folderId), getFolderIds()]);
+    if (folder?.type !== 'folder' || !await isInside(folder, rootId))
+        throw new Error('Only saved windows can be deleted here');
+    const [name, lsid] = parseFolderTitle(folder.title);
+    if (lsid && await windowIdOfLsid(lsid))
+        throw new Error('Close the window first');
+    await History.deleteFolder(folderId, name);
+}
+
+/**
+ * Add tabs (as bookmark data) that a window or saved window doesn't have yet.
+ * @param {BNodeId} sourceFolderId - e.g. another device's copy of the same window
+ * @param {{ windowId?: WindowId, folderId?: BNodeId }} target
+ * @returns {Promise<number>} How many were added
+ */
+export async function mergeFrom(sourceFolderId, { windowId, folderId }) {
+    const source = (await browser.bookmarks.getChildren(sourceFolderId)).filter(node => node.url);
+    if (windowId)
+        return addMissingTabs(source, windowId);
+    const have = new Set((await browser.bookmarks.getChildren(folderId)).filter(n => n.url).map(n => normalizeUrl(n.url)));
+    const missing = source.filter(node => !have.has(normalizeUrl(node.url)));
+    for (const { title, url } of missing)
+        await browser.bookmarks.create({ parentId: folderId, title, url }).catch(() => {});
+    return missing.length;
+}
+
+/**
+ * @param {{ title: string, url?: string }[]} bookmarks
+ * @param {WindowId} windowId
+ * @returns {Promise<number>}
+ */
+async function addMissingTabs(bookmarks, windowId) {
+    const tabs = await browser.tabs.query({ windowId });
+    const have = new Set(tabs.map(tab => normalizeUrl(deplaceholderize(tab.url))));
+    const seen = new Set();
+    const missing = bookmarks.filter(({ url }) => {
+        const key = url && normalizeUrl(url);
+        if (!key || have.has(key) || seen.has(key))
+            return false;
+        seen.add(key);
+        return true;
+    });
+    if (missing.length)
+        await openBookmarkTabs(missing, windowId, { discarded: true });
+    return missing.length;
+}
+
+/**
+ * Close repeated tabs in a window (keeping the active one, else the first), or remove repeated bookmarks in a saved window.
+ * @param {{ windowId?: WindowId, folderId?: BNodeId }} target
+ * @returns {Promise<number>} How many were removed
+ */
+export async function removeDuplicates({ windowId, folderId }) {
+    if (windowId) {
+        const tabs = await browser.tabs.query({ windowId });
+        const keep = new Map();
+        for (const tab of tabs) {
+            const key = normalizeUrl(deplaceholderize(tab.url));
+            if (SKIPPED_URLS.has(deplaceholderize(tab.url)))
+                continue;
+            const kept = keep.get(key);
+            if (!kept || (tab.active && !kept.active) || (tab.pinned && !kept.pinned))
+                keep.set(key, tab);
+        }
+        const keepIds = new Set([...keep.values()].map(tab => tab.id));
+        const remove = tabs.filter(tab => !keepIds.has(tab.id) && !SKIPPED_URLS.has(deplaceholderize(tab.url)));
+        if (remove.length)
+            await browser.tabs.remove(remove.map(tab => tab.id));
+        return remove.length;
+    }
+    const seen = new Set();
+    let removed = 0;
+    for (const node of await browser.bookmarks.getChildren(folderId)) {
+        if (!node.url)
+            continue;
+        const key = normalizeUrl(node.url);
+        if (seen.has(key)) {
+            await browser.bookmarks.remove(node.id);
+            removed++;
+        }
+        seen.add(key);
+    }
+    return removed;
+}
+
+/**
+ * Put tabs (closing them) or links into one of this device's saved windows that is closed.
+ * @param {BNodeId} folderId
+ * @param {{ tabIds?: number[], links?: { url: string, title: string }[] }} what
+ * @returns {Promise<number>} How many were saved
+ */
+export async function saveToFolder(folderId, { tabIds = [], links = [] }) {
+    const [folder, deviceFolderId] = await Promise.all([getNode(folderId), getDeviceFolderId()]);
+    const lsid = folder && parseFolderTitle(folder.title)[1];
+    if (folder?.parentId !== deviceFolderId || !lsid)
+        throw new Error("Not one of this computer's saved windows");
+    if (await windowIdOfLsid(lsid))
+        throw new Error('That window is open');
+    /** @type {{ url: string, title: string }[]} */ let items = links;
+    /** @type {Tab[]} */ let tabs = [];
+    if (tabIds.length) {
+        tabs = (await Promise.all(tabIds.map(id => browser.tabs.get(id).catch(() => null))))
+            .filter(tab => tab && !tab.incognito && !SKIPPED_URLS.has(deplaceholderize(tab.url)));
+        const copies = tabs.map(tab => ({ ...tab }));
+        await StashProp.Tab.prepare(copies);
+        items = copies.map(tab => {
+            delete tab.stashId;
+            delete tab.stashParentId;
+            const url = deplaceholderize(tab.url);
+            return { url, title: StashProp.Tab.stringify(tab, folderId) || url };
+        });
+    }
+    let saved = 0;
+    for (const { url, title } of items)
+        if (await browser.bookmarks.create({ parentId: folderId, url, title }).then(() => true, () => false))
+            saved++;
+    if (tabs.length && saved)
+        await browser.tabs.remove(tabs.map(tab => tab.id));
+    return saved;
+}
+
+// ─── Backup ─────────────────────────────────────────────────────────────────
+
+export const BACKUP_FORMAT = 'live-sessions-backup';
+
+/**
+ * Everything in the Live Sessions folder (every device), as plain data.
+ * @returns {Promise<Object>}
+ */
+export async function exportBackup() {
+    const { rootId } = await getFolderIds();
+    const [root] = await browser.bookmarks.getSubTree(rootId);
+    return {
+        format: BACKUP_FORMAT,
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        device: await getDeviceName(),
+        folders: (root.children ?? []).filter(node => !node.url).map(History.toData),
+    };
+}
+
+/**
+ * Bring a backup back as plain folders inside "Live Sessions / Imported <date>". They show under "Needs setup" in the
+ * manager, so nothing collides with windows that exist now; pick the ones to keep and set them up.
+ * @param {Object} backup
+ * @returns {Promise<number>} How many windows were brought in
+ */
+export async function importBackup(backup) {
+    if (backup?.format !== BACKUP_FORMAT || !Array.isArray(backup.folders))
+        throw new Error('This is not a Live Sessions backup file');
+    /** @type {{ name: string, children: History.BookmarkData[] }[]} */ const windows = [];
+    const isWindow = folder => folder.children?.some(child => child.url);
+    for (const folder of backup.folders) {
+        if (isWindow(folder)) { // A window folder sitting directly in Live Sessions
+            windows.push({ name: parseFolderTitle(folder.title)[0], children: folder.children });
+            continue;
+        }
+        for (const child of folder.children ?? [])
+            if (!child.url && child.children)
+                windows.push({ name: parseFolderTitle(child.title)[0], children: child.children });
+    }
+    if (!windows.length)
+        return 0;
+    const { rootId } = await getFolderIds();
+    const stamp = (backup.exportedAt ?? new Date().toISOString()).slice(0, 16).replace('T', ' ');
+    const holder = await browser.bookmarks.create({ parentId: rootId, title: `Imported ${stamp}` });
+    for (const { name, children } of windows) {
+        const folder = await browser.bookmarks.create({ parentId: holder.id, title: name || 'Window' });
+        await History.createBookmarks(children, folder.id);
+    }
+    return windows.length;
 }
 
 /**

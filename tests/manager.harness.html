@@ -44,6 +44,7 @@
       const tree = id => { const n = { ...nodes.get(id) }; if (n.type === 'folder') n.children = kids(id).sort((a, b) => a.index - b.index).map(c => tree(c.id)); return n; };
 
       const tabsEv = { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(), onActivated: ev() };
+      const trash = [{ id: 't0', time: Date.now() - 86400e3 * 3, name: 'Old research', title: 'Old research {"lsid":"oldres0001"}', device: 'Desktop', children: [{ title: 'Paper', url: 'https://paper.example.com/' }] }];
       const bmEv = { onCreated: ev(), onRemoved: ev(), onChanged: ev(), onMoved: ev() };
       const changed = () => tabsEv.onUpdated.fire();
       const findTab = id => { for (const w of W) { const i = w.tabs.findIndex(t => t.id === id); if (i !== -1) return [w, i]; } return []; };
@@ -81,6 +82,7 @@
         },
         runtime: {
           getURL: p => `moz-extension://fake/${p}`,
+          onMessage: ev(),
           openOptionsPage: async () => log('open settings'),
           sendMessage: async msg => {
             log('message', msg);
@@ -111,6 +113,26 @@
                 const f = nodes.get(msg.folderId); const [, json] = f.title.match(/(\{.*\})$/); const { lsid } = JSON.parse(json);
                 f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(msg.stashed ? { lsid, stashed: true } : { lsid }); bmEv.onChanged.fire(); return;
               }
+              case 'historyTrash': return trash;
+              case 'historyVersions': return msg.lsid === 'trip000001' ? [
+                { time: Date.now() - 3600e3, name: 'Trip to Lisbon', tabs: [{ title: 'Flights', url: 'https://flights.example.com/lis' }, { title: 'Old hotel', url: 'https://hotel2.example.com/' }] },
+                { time: Date.now() - 86400e3 * 2, name: 'Trip to Lisbon', tabs: [{ title: 'Ideas', url: 'https://ideas.example.com/' }] },
+              ] : [];
+              case 'historyRestoreVersion': return msg.mode === 'add' ? 1 : 2;
+              case 'mirrorDelete': {
+                const f = nodes.get(msg.folderId);
+                trash.unshift({ id: `t${f.id}`, time: Date.now(), name: f.title.replace(/\s*\{.*\}$/, ''), title: f.title, device: 'Desktop', children: kids(f.id).map(b => ({ title: b.title, url: b.url })) });
+                const del = x => { kids(x).forEach(c => del(c.id)); nodes.delete(x); }; const p = f.parentId; del(f.id); reidx(p); bmEv.onRemoved.fire(); return;
+              }
+              case 'historyRestoreDeleted': {
+                const e = trash.find(t => t.id === msg.id); trash.splice(trash.indexOf(e), 1);
+                const f = mk(dev.id, e.title); e.children.forEach(c => mk(f.id, c.title, c.url)); reidx(dev.id); reidx(f.id); bmEv.onCreated.fire(); return;
+              }
+              case 'historyForget': if (msg.id) trash.splice(trash.findIndex(t => t.id === msg.id), 1); else trash.length = 0; bmEv.onChanged.fire(); return;
+              case 'mirrorMerge': return 1;
+              case 'mirrorRemoveDuplicates': return 0;
+              case 'backupExport': return { format: 'live-sessions-backup', version: 1, folders: [] };
+              case 'backupImport': return 0;
               case 'mirrorAdopt': {
                 const f = nodes.get(msg.folderId); const lsid = `adopt${f.id}`;
                 const oldParent = f.parentId; f.parentId = dev.id; f.index = 999; reidx(oldParent); reidx(dev.id);

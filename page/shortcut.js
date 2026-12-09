@@ -15,7 +15,7 @@ export async function getDict() {
     /** @type {Object<string, string>[]} */ const commands = await browser.commands.getAll();
     /** @type {Object<string, ShortcutInfo>} */ const dict = {};
     for (const { name, description, shortcut } of commands) {
-        /** @type {string} */ const defaultShortcut = manifest[name].suggested_key.default;
+        /** @type {string} */ const defaultShortcut = manifest[name]?.suggested_key?.default ?? '';
         dict[name] = (shortcut === defaultShortcut) ?
             { description, shortcut } :
             { description, shortcut, defaultShortcut };

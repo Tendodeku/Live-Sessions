@@ -270,12 +270,19 @@ async function onFieldChanged({ target: $field }) {
         case 'show_badge':
             if (!$form.show_badge.checked) {
                 browser.runtime.sendMessage({ type: 'clear', component: 'Badge' });
+                if ($form.badge_saved_mark.checked) // Saved marks come back
+                    browser.runtime.sendMessage({ type: 'update', source: 'system' });
                 return;
             }
         case 'badge_show_emoji_first':
         case 'badge_regex':
         case 'badge_regex_gflag':
             BadgeRegex.update();
+            browser.runtime.sendMessage({ type: 'update', source: 'system' });
+            return;
+
+        case 'badge_saved_mark':
+            browser.runtime.sendMessage({ type: 'clear', component: 'Badge' });
             browser.runtime.sendMessage({ type: 'update', source: 'system' });
             return;
 

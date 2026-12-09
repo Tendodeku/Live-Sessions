@@ -357,3 +357,55 @@ body.sidebar .host { display: none; }
     justify-content: flex-end;
     gap: 8px;
 }
+
+/* Recently deleted */
+.trash { margin-top: 8px; }
+.trashToggle {
+    display: block;
+    width: calc(100% - 8px);
+    text-align: start;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.trashToggle:hover { color: var(--text-color); }
+.trashRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--row-height);
+    padding: 0 8px 0 22px;
+    color: var(--muted-text-color);
+}
+.trashRow .gname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* List dialog (version history) */
+.overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(0 0 0 / .35);
+    padding: 12px;
+}
+.overlay .box {
+    width: min(520px, 100%);
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px;
+    border-radius: var(--radius);
+    background: var(--page-bg-color);
+    border: 1px solid var(--popup-border-color);
+}
+.overlay h3 { margin: 0 0 4px; font-size: 1em; }
+.overlay .muted { color: var(--muted-text-color); margin: 0 0 8px; }
+.overlay .buttons { display: flex; justify-content: flex-end; margin-top: 10px; }
+.vlist { overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.vrow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: var(--radius); background: var(--popup-row-color); }
+.vtext { flex: 1; min-width: 0; }
+.vtext .tag { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

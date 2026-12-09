@@ -21,6 +21,7 @@ export const STORED_PROPS = {
     minimize_kick_window: false,
 
     show_badge: false,
+    badge_saved_mark: true, // Green badge (✓, or the name if show_badge) on saved windows
     badge_show_emoji_first: false,
     badge_regex: '',
     badge_regex_gflag: false,
@@ -73,6 +74,9 @@ export async function init() {
     // Get all entries from local storage, plus defaults for missing settings
     /** @type {typeof STORED_PROPS} */
     const sessionDict = { ...STORED_PROPS, ...await browser.storage.local.get() };
+    // Keys starting with "ls:" belong to background/history.js: they stay in local storage only
+    for (const key in sessionDict) if (key.startsWith('ls:'))
+        delete sessionDict[key];
 
     // Migrate obsolete keys to new keys
     // Adds new entries to `dict`

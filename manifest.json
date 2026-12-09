@@ -63,6 +63,33 @@
       "suggested_key": {
         "default": "Shift+Alt+Q"
       }
+    },
+    "find-window": {
+      "description": "Find a window (open or saved): opens the sidebar with the search box ready",
+      "suggested_key": {
+        "default": "Shift+Alt+F"
+      }
+    },
+    "name-window": {
+      "description": "Name or rename the current window",
+      "suggested_key": {
+        "default": "Shift+Alt+N"
+      }
+    },
+    "stash-window": {
+      "description": "Stash the current window (close it and keep it under Stashed)",
+      "suggested_key": {
+        "default": "Shift+Alt+S"
+      }
+    },
+    "duplicate-window": {
+      "description": "Duplicate the current window as an unsaved window"
+    },
+    "move-tab-new-window": {
+      "description": "Move the selected tab(s) to a new window"
+    },
+    "open-manager-page": {
+      "description": "Open the full-page manager"
     }
   },
   "browser_specific_settings": {

@@ -1,6 +1,6 @@
 import * as Action from './action.js';
 import * as Auto from './action.auto.js';
-import * as SendMenu from './menu.js';
+import * as LsMenu from './ls.menu.js';
 import * as Stash from './stash.js';
 import * as Winfo from './winfo.js';
 import completeUpdate from './update.js';
@@ -24,7 +24,7 @@ Promise.all([
     await Stash.init(info);
 
     browser.menus.removeAll();
-    SendMenu.init();
+    LsMenu.init();
     Stash.Menu?.init();
 
     const nameMap = new Name.NameMap();

@@ -2,6 +2,8 @@ import * as Action from './action.js';
 import * as Auto from './action.auto.js';
 import * as Chrome from './chrome.js';
 import * as Mirror from './mirror.js';
+import * as History from './history.js';
+import * as LsMenu from './ls.menu.js';
 import * as Stash from './stash.js';
 import * as Winfo from './winfo.js';
 import completeUpdate from './update.js';
@@ -43,7 +45,9 @@ const INTERNAL = {
             Action,
             Auto,
             Chrome,
-            Menu: await import('./menu.js'),
+            Menu: LsMenu,
+            Mirror,
+            History,
             Name,
             Stash,
             StashCore: await import('./stash.core.js'),
@@ -205,13 +209,49 @@ const INTERNAL = {
     mirrorStash: ({ windowId }) => Mirror.stash(windowId),
 
     /** @param {{ folderIds?: BNodeId[], windowId?: WindowId, name?: string }} request */
-    mirrorOpenCopy: ({ folderIds, windowId, name }) => Mirror.openCopy({ folderIds, windowId }, name),
+    mirrorOpenCopy: ({ folderIds, windowId, bookmarks, name }) => Mirror.openCopy({ folderIds, windowId, bookmarks }, name),
 
     /** @param {{ folderId: BNodeId, name: string }} request */
     mirrorAdopt: async ({ folderId, name }) => { await Mirror.adopt(folderId, name); },
 
     /** @param {{ folderId: BNodeId, stashed: boolean }} request */
     mirrorSetStashed: ({ folderId, stashed }) => Mirror.setStashed(folderId, stashed),
+
+    /**
+     * Name given in the right-click menu's name window (page/prompt.html).
+     * @param {{ request: import('./ls.menu.js').PromptRequest, name: string }} request
+     */
+    menuPrompt: ({ request, name }) => LsMenu.finishPrompt(request, name),
+
+    // Versions, recently deleted, merging, tidying, backup
+
+    /** @param {{ lsid: string }} request */
+    historyVersions: ({ lsid }) => History.getVersions(lsid),
+
+    /** @param {{ lsid: string, time: number, mode: 'copy' | 'replace' | 'add' }} request */
+    historyRestoreVersion: ({ lsid, time, mode }) => Mirror.restoreVersion(lsid, time, mode),
+
+    historyTrash: () => History.getTrash(),
+
+    /** @param {{ id: string }} request */
+    historyRestoreDeleted: async ({ id }) => { await Mirror.restoreDeleted(id); },
+
+    /** @param {{ id?: string }} request - Omit id to empty Recently deleted */
+    historyForget: ({ id }) => History.removeFromTrash(id),
+
+    /** @param {{ folderId: BNodeId }} request */
+    mirrorDelete: ({ folderId }) => Mirror.deleteSaved(folderId),
+
+    /** @param {{ sourceFolderId: BNodeId, windowId?: WindowId, folderId?: BNodeId }} request */
+    mirrorMerge: ({ sourceFolderId, windowId, folderId }) => Mirror.mergeFrom(sourceFolderId, { windowId, folderId }),
+
+    /** @param {{ windowId?: WindowId, folderId?: BNodeId }} request */
+    mirrorRemoveDuplicates: ({ windowId, folderId }) => Mirror.removeDuplicates({ windowId, folderId }),
+
+    backupExport: () => Mirror.exportBackup(),
+
+    /** @param {{ backup: Object }} request */
+    backupImport: ({ backup }) => Mirror.importBackup(backup),
 
     /**
      * Create a window from the manager, optionally named, optionally taking tabs and saved tabs with it.

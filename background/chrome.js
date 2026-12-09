@@ -38,22 +38,25 @@ export async function showWarningBadge() {
  * @param {WindowIdNamePairs} nameMap
  */
 export async function update(nameMap) {
-    const [baseButtonTitle, { show_badge, set_title_preface }] = await Promise.all([
+    const [baseButtonTitle, { show_badge, badge_saved_mark, set_title_preface }] = await Promise.all([
         getBaseButtonTitle(),
-        Storage.getDict(['show_badge', 'set_title_preface']),
+        Storage.getDict(['show_badge', 'badge_saved_mark', 'set_title_preface']),
     ]);
 
     // Button tooltip
     for (const [windowId, name] of nameMap) {
         const title = name ?
-            `${name} - ${baseButtonTitle}` : baseButtonTitle;
+            `${name} (saved) - ${baseButtonTitle}` : baseButtonTitle;
         browser.browserAction.setTitle({ windowId, title });
     }
 
     // Button badge
-    show_badge
-        ? Badge.update(nameMap)
-        : Badge.clear();
+    if (show_badge)
+        Badge.update(nameMap, badge_saved_mark);
+    else if (badge_saved_mark)
+        Badge.updateMarks(nameMap);
+    else
+        Badge.clear();
 
     // Title preface
     if (set_title_preface)

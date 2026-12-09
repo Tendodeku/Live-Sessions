@@ -67,6 +67,7 @@ const EXPANDED_KEY = 'liveSessions.expanded';
 const ORDER_KEY = 'liveSessions.order';
 const SORT_KEY = 'liveSessions.sort';
 const SORT_MODES = ['custom', 'name', 'recent', 'tabs'];
+const STALE_MS = 90 * 24 * 60 * 60 * 1000;
 
 const state = {
     /** @type {Group[]} */ groups: [],
@@ -82,6 +83,8 @@ const state = {
     allowPrivate: false,
     /** @type {SortMode} */ sort: readSort(),
     /** Custom window order (order keys), set by dragging windows. @type {string[]} */ order: readOrder(),
+    /** Saved windows deleted on this device, kept for 30 days. @type {import('../background/history.js').DeletedWindow[]} */ trash: [],
+    trashOpen: false,
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
 /** @type {Map<string, Group>} */ let groupsByKey = new Map();
@@ -96,6 +99,7 @@ async function load() {
         browser.runtime.sendMessage({ type: 'mirrorInfo' }).catch(() => null),
     ]);
     state.currentWindowId = currentWindow.id;
+    state.trash = await browser.runtime.sendMessage({ type: 'historyTrash' }).catch(() => []) ?? [];
 
     const windowValues = await Promise.all(windows.map(async window => ({
         name: (await browser.sessions.getWindowValue(window.id, 'givenName')) || '',
@@ -376,7 +380,76 @@ function render() {
         if (!visible.length)
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     }
+    if (!query && state.trash.length)
+        (isWide() ? $nav : $pane).append(trashBlock());
     updateSelectionUI();
+}
+
+/**
+ * "Recently deleted" list: saved windows deleted on this device in the last 30 days.
+ * @returns {HTMLElement}
+ */
+function trashBlock() {
+    const $block = h('div', { class: 'trash' },
+        h('button', { type: 'button', class: 'listHeading trashToggle', 'aria-expanded': String(state.trashOpen), text: `${state.trashOpen ? '▾' : '▸'} Recently deleted · ${state.trash.length}` }));
+    $block.firstChild.addEventListener('click', () => { state.trashOpen = !state.trashOpen; render(); });
+    if (!state.trashOpen)
+        return $block;
+    for (const entry of state.trash) {
+        const count = countBookmarks(entry.children);
+        const $restore = h('button', { type: 'button', title: 'Put it back as a closed saved window', text: 'Restore' });
+        const $forget = h('button', { type: 'button', class: 'more', title: 'Delete forever', 'aria-label': 'Delete forever', text: '✕' });
+        $restore.addEventListener('click', () => runBg({ type: 'historyRestoreDeleted', id: entry.id }, `Restored "${entry.name}"`));
+        $forget.addEventListener('click', async () => {
+            if (await confirmDialog(`Delete "${entry.name}" forever? This can't be undone.`, 'Delete forever'))
+                runBg({ type: 'historyForget', id: entry.id });
+        });
+        $block.append(h('div', { class: 'trashRow', title: `Deleted ${new Date(entry.time).toLocaleString()}` },
+            h('span', { class: 'gname', text: entry.name || '(unnamed)' }),
+            h('span', { class: 'tag', text: `${count} tab(s) · ${timeAgo(entry.time)}` }),
+            h('span', { class: 'gactions' }, $restore, $forget)));
+    }
+    return $block;
+}
+
+/**
+ * @param {{ url?: string, children?: any[] }[]} nodes
+ * @returns {number}
+ */
+const countBookmarks = nodes => nodes.reduce((n, node) => n + (node.url ? 1 : countBookmarks(node.children ?? [])), 0);
+
+/**
+ * @param {number} time
+ * @returns {string} e.g. "5 min ago", "3 days ago"
+ */
+function timeAgo(time) {
+    const minutes = Math.round((Date.now() - time) / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours} h ago`;
+    const days = Math.round(hours / 24);
+    if (days < 60) return `${days} day${days === 1 ? '' : 's'} ago`;
+    return `${Math.round(days / 30)} months ago`;
+}
+
+/**
+ * Send a request to the background, show `done` (or the error) in the status bar, and refresh.
+ * @param {Object} message
+ * @param {string | ((result: any) => string)} [done]
+ * @returns {Promise<any>}
+ */
+async function runBg(message, done) {
+    try {
+        const result = await browser.runtime.sendMessage(message);
+        if (done)
+            showStatus(typeof done === 'function' ? done(result) : done);
+        scheduleRefresh();
+        return result;
+    } catch (e) {
+        showStatus(e.message);
+        return null;
+    }
 }
 
 /**
@@ -425,6 +498,8 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (group.open?.incognito) tags.push('private');
     if (group.importFolder) tags.push(group.importedFrom ? `in ${group.importedFrom}` : 'not set up');
     else if (!group.open && !group.ownFolder) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
+    if (!group.open && !group.importFolder && group.lastUsed && Date.now() - group.lastUsed > STALE_MS)
+        tags.push('unused 3+ months');
 
     return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null },
         h('span', { class: 'caret', text: '▸' }),
@@ -454,6 +529,10 @@ function groupMenuItems(group) {
             items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
         items.push({ label: 'Duplicate window…', run: () => openCopy(group) });
         items.push({ label: 'New tab in window', run: () => browser.tabs.create({ windowId: group.open.id }) });
+        items.push(...mergeItems(group, { windowId: group.open.id }));
+        items.push({ label: 'Close duplicate tabs', run: () => removeDuplicates(group, { windowId: group.open.id }) });
+        if (group.lsid)
+            items.push({ label: 'Version history…', run: () => showVersions(group) });
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
         return items;
     }
@@ -477,10 +556,15 @@ function groupMenuItems(group) {
         items.push({ label: 'Rename…', run: () => startRenameByKey(group.key) });
     if (selected.length && section)
         items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
-    if (group.ownFolder)
+    if (group.ownFolder) {
+        items.push(...mergeItems(group, { folderId: group.ownFolder.id }));
+        items.push({ label: 'Remove duplicate tabs', run: () => removeDuplicates(group, { folderId: group.ownFolder.id }) });
+        if (group.lsid)
+            items.push({ label: 'Version history…', run: () => showVersions(group) });
         items.push(group.stashed
             ? { label: 'Move to Closed windows', run: () => setStashed(group, false) }
             : { label: 'Move to Stashed', run: () => setStashed(group, true) });
+    }
     if (group.ownFolder)
         items.push({ label: 'Delete saved window…', run: () => deleteSaved(group), danger: true });
     return items;
@@ -675,9 +759,133 @@ async function deleteSaved(group) {
     const folder = group.ownFolder ?? group.importFolder;
     const count = mainSection(group)?.items.length ?? 0;
     const what = group.importFolder ? `the folder "${displayName(group)}"` : `the saved window "${displayName(group)}"`;
-    if (!await confirmDialog(`Delete ${what} and its ${count} tab(s)? This can't be undone.`, 'Delete'))
+    if (!await confirmDialog(`Delete ${what} and its ${count} tab(s)? You can restore it from "Recently deleted" for 30 days.`, 'Delete'))
         return;
-    await browser.bookmarks.removeTree(folder.id);
+    await runBg({ type: 'mirrorDelete', folderId: folder.id }, `Deleted "${displayName(group)}". Restore it from Recently deleted.`);
+}
+
+/**
+ * "Add tabs from <device>" items: for a window that also exists on other devices, bring in the tabs this one lacks.
+ * @param {Group} group
+ * @param {{ windowId?: WindowId, folderId?: BNodeId }} target
+ * @returns {{ label: string, run: () => any }[]}
+ */
+function mergeItems(group, target) {
+    return group.others.map(({ device, folder }) => ({
+        label: `Add missing tabs from ${device}`,
+        run: () => runBg({ type: 'mirrorMerge', sourceFolderId: folder.id, ...target },
+            added => added ? `Added ${added} tab(s) from ${device}` : `Nothing new on ${device}`),
+    }));
+}
+
+/**
+ * @param {Group} group
+ * @param {{ windowId?: WindowId, folderId?: BNodeId }} target
+ */
+function removeDuplicates(group, target) {
+    return runBg({ type: 'mirrorRemoveDuplicates', ...target },
+        removed => removed ? `Removed ${removed} duplicate tab(s) from "${displayName(group)}"` : 'No duplicates found');
+}
+
+/**
+ * Show a saved window's earlier versions (kept on this device) and let one be put back.
+ * @param {Group} group
+ */
+async function showVersions(group) {
+    const versions = await browser.runtime.sendMessage({ type: 'historyVersions', lsid: group.lsid }).catch(() => []) ?? [];
+    const rows = versions.map(version => {
+        const actions = [{ label: 'Open', title: 'Open this version as an unsaved window', run: () => runBg({ type: 'historyRestoreVersion', lsid: group.lsid, time: version.time, mode: 'copy' }) }];
+        if (group.open)
+            actions.push({ label: 'Add missing', title: 'Open the tabs from this version that the window no longer has', run: () => runBg({ type: 'historyRestoreVersion', lsid: group.lsid, time: version.time, mode: 'add' }, n => `Added ${n} tab(s)`) });
+        else
+            actions.push({ label: 'Restore', title: 'Make the saved window match this version (the current tabs are kept as a version too)', run: () => runBg({ type: 'historyRestoreVersion', lsid: group.lsid, time: version.time, mode: 'replace' }, `Restored "${displayName(group)}" to ${new Date(version.time).toLocaleString()}`) });
+        return {
+            text: `${new Date(version.time).toLocaleString()} · ${version.tabs.length} tab(s)`,
+            detail: version.tabs.slice(0, 6).map(tab => tab.title.replace(/\s*\{.*\}$/, '') || tab.url).join(' · ') + (version.tabs.length > 6 ? ' …' : ''),
+            actions,
+        };
+    });
+    listDialog(`Version history: ${displayName(group)}`,
+        rows.length ? 'Earlier tabs of this window, kept on this computer for 30 days.' : 'No earlier versions yet. Versions are kept as the window changes (at most every 15 minutes, and right away if many tabs close at once).',
+        rows);
+}
+
+/**
+ * A dialog with a list of rows, each with its own buttons. Closes when a button is used.
+ * @param {string} title
+ * @param {string} text
+ * @param {{ text: string, detail?: string, actions: { label: string, title?: string, run: () => any }[] }[]} rows
+ */
+function listDialog(title, text, rows) {
+    const $overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+    const close = () => { $overlay.remove(); removeEventListener('keydown', onKey, true); };
+    const onKey = event => { if (event.key === 'Escape') { close(); event.stopImmediatePropagation(); } };
+    const $list = h('div', { class: 'vlist' });
+    for (const row of rows) {
+        const $buttons = h('span', { class: 'gactions' });
+        for (const action of row.actions) {
+            const $b = h('button', { type: 'button', title: action.title, text: action.label });
+            $b.addEventListener('click', () => { close(); action.run(); });
+            $buttons.append($b);
+        }
+        $list.append(h('div', { class: 'vrow' },
+            h('div', { class: 'vtext' }, h('div', { text: row.text }), row.detail ? h('div', { class: 'tag', text: row.detail }) : null),
+            $buttons));
+    }
+    const $close = h('button', { type: 'button', text: 'Close' });
+    $close.addEventListener('click', close);
+    $overlay.addEventListener('click', event => event.target === $overlay && close());
+    $overlay.append(h('div', { class: 'box wide' }, h('h3', { text: title }), h('p', { class: 'muted', text }), $list, h('div', { class: 'buttons' }, $close)));
+    document.body.append($overlay);
+    addEventListener('keydown', onKey, true);
+    $close.focus();
+}
+
+// ─── Backup ─────────────────────────────────────────────────────────────────
+
+async function exportBackup() {
+    const backup = await browser.runtime.sendMessage({ type: 'backupExport' });
+    const blob = new Blob([JSON.stringify(backup, null, 1)], { type: 'application/json' });
+    const $a = h('a', { href: URL.createObjectURL(blob), download: `live-sessions-backup-${new Date().toISOString().slice(0, 10)}.json` });
+    document.body.append($a);
+    $a.click();
+    $a.remove();
+    setTimeout(() => URL.revokeObjectURL($a.href), 10000);
+    showStatus('Backup saved to your downloads');
+}
+
+function importBackup() {
+    const $file = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.json,application/json' }));
+    $file.addEventListener('change', async () => {
+        const file = $file.files?.[0];
+        if (!file)
+            return;
+        let backup;
+        try {
+            backup = JSON.parse(await file.text());
+        } catch {
+            return showStatus('That file is not a Live Sessions backup');
+        }
+        runBg({ type: 'backupImport', backup },
+            count => count ? `Brought in ${count} window(s). They're under "Needs setup": set up the ones you want to keep.` : 'No windows found in that backup');
+    });
+    $file.click();
+}
+
+/** Items for the toolbar's ⋯ menu. */
+function toolsMenuItems() {
+    const items = [
+        { label: 'Export backup', run: exportBackup },
+        { label: 'Import backup…', run: importBackup },
+    ];
+    if (state.trash.length) {
+        items.push({ label: state.trashOpen ? 'Hide Recently deleted' : 'Show Recently deleted', run: () => { state.trashOpen = !state.trashOpen; render(); } });
+        items.push({ label: 'Empty Recently deleted…', danger: true, run: async () => {
+            if (await confirmDialog(`Delete all ${state.trash.length} recently deleted window(s) forever?`, 'Empty'))
+                runBg({ type: 'historyForget' }, 'Recently deleted is empty');
+        } });
+    }
+    return items;
 }
 
 /**
@@ -979,6 +1187,7 @@ $('clearSelected').addEventListener('click', () => { state.selected.clear(); upd
 $('newWindow').addEventListener('click', () => newWindow());
 $('newPrivate').addEventListener('click', () => newWindow({ incognito: true }));
 $('settings').addEventListener('click', () => browser.runtime.openOptionsPage());
+$('tools').addEventListener('click', event => openMenu(toolsMenuItems(), /** @type {HTMLElement} */ (event.currentTarget)));
 $('help').addEventListener('click', () => browser.runtime.sendMessage({ type: 'help' }));
 $sort.addEventListener('change', () => {
     state.sort = /** @type {SortMode} */ ($sort.value);
@@ -986,6 +1195,12 @@ $sort.addEventListener('change', () => {
     render();
 });
 $('openPage').addEventListener('click', () => browser.runtime.sendMessage({ type: 'openManager' }));
+browser.runtime.onMessage.addListener(message => {
+    if (message?.type === 'managerFocusSearch' && !IS_PAGE) {
+        $search.focus();
+        $search.select();
+    }
+});
 $('openSidebar').addEventListener('click', () => browser.sidebarAction.open().catch(() => {}));
 
 /** @returns {Item[]} */

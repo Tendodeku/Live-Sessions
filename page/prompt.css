@@ -1,0 +1,31 @@
+/* Small window asking for a window name (opened from the right-click menu) */
+body {
+    margin: 0;
+    padding: 16px;
+    font: menu;
+    font-size: 14px;
+    color: var(--text-color);
+    background: var(--page-bg-color);
+}
+form { display: flex; flex-direction: column; gap: 8px; }
+#name {
+    padding: 6px 8px;
+    font: inherit;
+    color: inherit;
+    background: var(--popup-field-color);
+    border: 1px solid var(--popup-border-color);
+    border-radius: 6px;
+}
+#name:focus { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+#hint { color: var(--muted-text-color); min-height: 1em; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; }
+button {
+    padding: 5px 14px;
+    font: inherit;
+    color: inherit;
+    background: var(--popup-row-color);
+    border: 1px solid var(--popup-border-color);
+    border-radius: 6px;
+}
+button:hover { background: var(--popup-hover-row-color); }
+button.primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--page-bg-color); font-weight: 600; }

@@ -3,7 +3,7 @@ import './background.message.js';
 import * as Action from './action.js';
 import * as Auto from './action.auto.js';
 import * as Stash from './stash.js';
-import * as SendMenu from './menu.js';
+import * as LsMenu from './ls.menu.js';
 import * as Winfo from './winfo.js';
 import * as Mirror from './mirror.js';
 import completeUpdate from './update.js';
@@ -111,7 +111,6 @@ async function onWindowFocusChanged(windowId) {
  * @param {WindowId} windowId
  */
 function onWindowRemoved(windowId) {
-    browser.menus.remove(`${windowId}`).catch(() => {});
     Auto.switchList.reset();
 }
 
@@ -119,15 +118,15 @@ function onWindowRemoved(windowId) {
  * @listens browser.menus.onShown
  * @param {Object} info
  */
-async function onMenuShown(info,) {
-    await Stash.Menu?.handleShow(info) || SendMenu.handleShow(info);
+async function onMenuShown(info, tab) {
+    await Stash.Menu?.handleShow(info) || LsMenu.handleShow(info, tab);
 }
 
 /**
  * @listens browser.menus.onHidden
  */
 function onMenuHidden() {
-    SendMenu.handleHide();
+    LsMenu.handleHide();
     Stash.Menu?.handleHide();
 }
 
@@ -137,7 +136,7 @@ function onMenuHidden() {
  * @param {Tab} tab
  */
 async function onMenuClicked(info, tab) {
-    await Stash.Menu?.handleClick(info) || SendMenu.handleClick(info, tab);
+    await Stash.Menu?.handleClick(info) || LsMenu.handleClick(info, tab);
 }
 
 /**
@@ -145,12 +144,30 @@ async function onMenuClicked(info, tab) {
  * @param {string} shortcutName
  * @param {Tab} tab
  */
-async function onShortcut(shortcutName, { windowId }) {
+async function onShortcut(shortcutName, tab) {
+    let { windowId } = tab;
     if (shortcutName.startsWith('switch-')) {
         const offset = shortcutName.endsWith('next') ? 1 : -1;
         windowId = await Auto.switchList.getDestination(windowId, offset);
         Auto.switchList.inProgress = true;
         Action.switchWindow({ windowId });
+        return;
+    }
+    switch (shortcutName) {
+        case 'find-window':
+            await browser.sidebarAction.open().catch(() => {});
+            setTimeout(() => browser.runtime.sendMessage({ type: 'managerFocusSearch' }).catch(() => {}), 150);
+            return;
+        case 'name-window':
+            return LsMenu.openPrompt({ action: 'name', windowId, value: await Name.load(windowId) });
+        case 'stash-window':
+            return LsMenu.handleClick({ menuItemId: 'ls-stash', modifiers: [] }, tab);
+        case 'duplicate-window':
+            return LsMenu.handleClick({ menuItemId: 'ls-dup', modifiers: [] }, tab);
+        case 'move-tab-new-window':
+            return LsMenu.handleClick({ menuItemId: 'ls-move:new', modifiers: [] }, tab);
+        case 'open-manager-page':
+            return Action.openManager();
     }
 }
 
