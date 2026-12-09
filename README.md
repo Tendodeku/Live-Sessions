@@ -9,7 +9,7 @@ Live Sessions is built on [Winger](https://github.com/l10nelw/winger) by Lionel 
 - **Named windows**: name, find and switch between windows from a quick panel (<kbd>F1</kbd>), and move tabs between them.
 - **Always saved**: every named window is mirrored to `Live Sessions / <computer> / <window>`. The Live Sessions folder starts in Other Bookmarks, but you can move it anywhere. There's no save button and no "live update" switch.
 - **Right-click menu** on tabs, pages and links: move tabs to any window (open or saved), open links in a window, name, stash or duplicate the window, reopen saved windows, open the sidebar.
-- **Safety nets**: version history for each saved window, a Recycle bin (30 days by default, adjustable), and backup export/import.
+- **Safety nets**: version history for each saved window, a Recycle bin (30 days by default, up to 365), and backup export/import.
 - **Keyboard shortcuts** to find, name and stash windows; a green ✓ on the toolbar button when a window is saved.
 - **Merge and tidy**: merge any windows (open or saved) into one; add tabs a window has on another computer; close duplicate tabs.
 - **Toolbar panel**: name and save this window, stash or duplicate it, switch to or reopen any window, move the current tab anywhere.
@@ -17,7 +17,7 @@ Live Sessions is built on [Winger](https://github.com/l10nelw/winger) by Lionel 
 - **Recognised after restart**: a restored window reconnects to its own folder, even if two windows share a name.
 - **Tab manager** in the sidebar (<kbd>F2</kbd>) or as a full page: see every tab in every window, open and closed. Click to go to a tab, close tabs, drag them between windows, search everything, and reopen closed windows. Everything the toolbar panel does is there too: new windows, renaming, stashing, moving tabs, settings and help. Drag windows to order them, or sort by name, recent use or tab count.
 - **Copies**: open a saved or stashed window as an unsaved window, or duplicate an open window, with or without a name. The original is left alone.
-- **Stashed vs Closed**: every closed window (named or not) is kept under *Closed windows* for 2 weeks after you last use it (adjustable), then goes to the Recycle bin. Unnamed closed windows and the Recycle bin stay out of your bookmarks. **Stash** a window to keep it for good, with an optional note, or **snooze** it until a time so it reopens by itself. Drag the list headings into any order (Stashed first by default).
+- **Stashed vs Closed**: every closed window (named or not) is kept under *Closed windows* for 14 days after you last use it, then goes to the Recycle bin. Unnamed closed windows and the Recycle bin stay out of your bookmarks. Closed, stashed and Recycle bin keep times are set in days (0–365). **Stash** a window to keep it for good, with an optional note, or **snooze** it until a time so it reopens by itself. Drag the list headings into any order (Stashed first by default).
 - **Syncs with Firefox Sync**: each computer saves to its own folder, so computers never overwrite each other. The manager shows windows from all your computers together. On Android, browse the same folders under Bookmarks.
 - **Keeps the details**: pinned tabs, tab groups, muted tabs and containers come back when you reopen a window.
 

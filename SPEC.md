@@ -101,6 +101,10 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - `section_order` gains `bin`. Each section heading is draggable (drop above/below another heading) and has a ⇅ button (on hover) for the order dialog. Empty sections keep their heading with a short hint, so they can still be moved (Needs setup is hidden when empty). The bin heading toggles open/closed and shows how long it keeps windows plus "Empty Recycle bin".
   - Toolbar panel: "Stashed windows" heading; unnamed closed windows listed under Closed windows (click reopens; no "Save tab here").
 
+### Keep times in days (user decision, 2026-12-09)
+- User decision: every keep time is a number of days, up to 365, including the Recycle bin; stashed windows get one too.
+- Claude's decisions: Settings has three number fields (0–365, whole days; values are clamped when saved and when read, `clampDays` in `sessions.js`): closed windows (`closed_expire_days`, default 14, 0 = never), stashed windows (`stashed_expire_days`, default 0 = never, so stashes stay kept unless the user opts in), Recycle bin (`trash_keep_days`, default 30, 0 = until emptied). An emptied field goes back to its default. Stashed clock = time stashed (`ls:closed` times are set on stash, Move to Stashed, keep-as-stashed, and when a snooze ends with "notify"); a snoozed stash never expires while its snooze is pending. "goes in Nd" tags show for stashed windows too when their setting is on.
+
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
 - Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.
