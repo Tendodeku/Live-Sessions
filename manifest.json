@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Live Sessions",
   "description": "Live window manager: name windows, switch between them, and keep them saved as bookmarks. Based on Winger.",
-  "version": "2.13.0",
+  "version": "1.0.0",
   "icons": {
     "48": "icons/live-sessions.svg",
     "96": "icons/live-sessions.svg"
@@ -94,7 +94,14 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "live-sessions@tendodeku"
+      "id": "live-sessions@tendodeku",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   }
 }
