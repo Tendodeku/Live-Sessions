@@ -70,7 +70,7 @@ export function clear(component) {
 }
 
 /**
- * Default: "Winger (F1)"
+ * Default: "Live Sessions (F1)"
  * @returns {Promise<string>}
  */
 const getBaseButtonTitle = async () => `${browser.runtime.getManifest().name} (${(await browser.commands.getAll())[0].shortcut})`;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
-  "name": "Winger",
-  "description": "Window Manager: Name windows, switch windows, move tabs between windows, and more.",
+  "name": "Live Sessions",
+  "description": "Live window manager: name windows, switch between them, and keep them saved as bookmarks. Based on Winger.",
   "version": "2.13.0",
   "icons": {
     "48": "icons/winger.svg",
@@ -57,7 +57,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "winman@lionelw"
+      "id": "live-sessions@tendodeku"
     }
   }
 }

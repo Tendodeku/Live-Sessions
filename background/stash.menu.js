@@ -16,7 +16,7 @@ const stashMenuItem = { ...menuItemBase, id: 'stash', title: '&Send Tab Here', i
 const unstashMenuItem = { ...menuItemBase, id: 'unstash', title: '&Unstash Bookmark', icons: { 16: 'icons/unstash.svg' } };
 
 export function init() {
-    browser.menus.create({ contexts, id: parentId, title: '&Winger' });
+    browser.menus.create({ contexts, id: parentId, title: '&Live Sessions' });
     browser.menus.create(stashMenuItem);
     browser.menus.create({ ...menuItemBase, id: 'stashMenuSeparator', type: 'separator' });
     browser.menus.create(unstashMenuItem);
