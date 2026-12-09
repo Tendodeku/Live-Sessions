@@ -11,7 +11,8 @@ Live Sessions is built on [Winger](https://github.com/l10nelw/winger) by Lionel 
 - **Right-click menu** on tabs, pages and links: move tabs to any window (open or saved), open links in a window, name, stash or duplicate the window, reopen saved windows, open the sidebar.
 - **Safety nets**: version history for each saved window, Recently deleted (30 days), and backup export/import.
 - **Keyboard shortcuts** to find, name and stash windows; a green ✓ on the toolbar button when a window is saved.
-- **Merge and tidy**: add tabs a window has on another computer; close duplicate tabs.
+- **Merge and tidy**: merge any windows (open or saved) into one; add tabs a window has on another computer; close duplicate tabs.
+- **Toolbar panel**: name and save this window, stash or duplicate it, switch to or reopen any window, move the current tab anywhere.
 - **Import old sessions**: drop folders from Winger, Tab Stash or anywhere into Live Sessions; they show under **Needs setup** until you name them.
 - **Recognised after restart**: a restored window reconnects to its own folder, even if two windows share a name.
 - **Tab manager** in the sidebar (<kbd>F2</kbd>) or as a full page: see every tab in every window, open and closed. Click to go to a tab, close tabs, drag them between windows, search everything, and reopen closed windows. Everything the toolbar panel does is there too: new windows, renaming, stashing, moving tabs, settings and help. Drag windows to order them, or sort by name, recent use or tab count.
@@ -55,7 +56,7 @@ For a quick check, load `manifest.json` in `about:debugging` &rarr; *This Firefo
 |---|---|
 | `background/mirror.js` | Saves named windows to bookmark folders, recognises restored windows, reopens closed ones |
 | `manager/` | The tab manager (sidebar and full page) |
-| `popup/` | The quick panel (from Winger) |
+| `popup/` | The toolbar panel (`panel.*`) |
 | `background/stash*.js` | Winger's stash feature and the bookmark-title annotations (pinned, groups, containers) |
 | `page/` | Help, Settings and placeholder pages |
 | `SPEC.md` | Goals, requirements and every design decision |
