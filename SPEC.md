@@ -90,7 +90,16 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - Snooze: `alarms` per stashed folder (`ls:snooze:<folderId>`), re-created at startup. Setting `snooze_action`: `reopen` (default; also shows a notification) or `notify` (marks it `woke`, shown as a "back" badge, sorted first in the panel; clicking the notification reopens it). Needs the `notifications` permission (new in 1.1.0, so Firefox asks once on update).
   - Section order: setting `section_order` (default open, imported, stashed, closed); manager ⋯ → "Section order…" (↑/↓ dialog); the toolbar panel follows it (Needs setup is its link line there).
   - Close window from the manager no longer asks for unnamed windows (they're kept now); private windows still ask.
+  - (Superseded below for unnamed windows: they're no longer bookmark folders.)
   - UI: manager ⋯ menus get "Stash with snooze or note…", "Change snooze or note…", "Cancel snooze", "Clear back mark", "Name and keep…"; panel gets a **Snooze…** button that opens note + preset chips + date picker; right-click gets "Stash until ▸" (presets, plus a link to the sidebar for a date/note). Notes are searchable.
+
+### Recycle bin, unnamed windows out of bookmarks, section headings (user decisions, 2026-12-09)
+- User decisions: "Recently deleted" is renamed **Recycle bin** and becomes its own section like Open/Stashed/Closed; the user picks how long it keeps windows and when closed windows expire. **Only unnamed closed windows** stay out of bookmarks (named closed windows stay bookmarks so other devices see them). Sections can be sorted freely; "Stashed" is renamed "Stashed windows".
+- Claude's decisions:
+  - Unnamed closed windows ("loose") live in local storage `ls:loose` (max 100, this device only), not in bookmarks. Reopen = ordinary unnamed window, entry removed. "Name and keep…" / rename / stash (with snooze or note) creates a normal saved folder. Expiry moves them to the bin (`loose: true`); restoring puts them back in the loose list. On startup, unnamed bookmark folders made by 1.1.0 are migrated into `ls:loose` and removed.
+  - Settings dropdowns: `closed_expire_days` (1, 3, 7, 14, 30, 90 days, Never) and `trash_keep_days` (7, 30, 90, 365, 0 = until emptied; default 30). Bin capacity raised to 200.
+  - `section_order` gains `bin`. Each section heading is draggable (drop above/below another heading) and has a ⇅ button (on hover) for the order dialog. Empty sections keep their heading with a short hint, so they can still be moved (Needs setup is hidden when empty). The bin heading toggles open/closed and shows how long it keeps windows plus "Empty Recycle bin".
+  - Toolbar panel: "Stashed windows" heading; unnamed closed windows listed under Closed windows (click reopens; no "Save tab here").
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
