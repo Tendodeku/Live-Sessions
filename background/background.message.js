@@ -206,7 +206,7 @@ const INTERNAL = {
     openManager: () => Action.openManager(),
 
     /** @param {{ windowId: WindowId }} request */
-    mirrorStash: ({ windowId }) => Mirror.stash(windowId),
+    mirrorStash: ({ windowId, until, note }) => Mirror.stash(windowId, { until, note }),
 
     /** @param {{ folderIds?: BNodeId[], windowId?: WindowId, name?: string }} request */
     mirrorOpenCopy: ({ folderIds, windowId, bookmarks, name }) => Mirror.openCopy({ folderIds, windowId, bookmarks }, name),
@@ -215,7 +215,15 @@ const INTERNAL = {
     mirrorAdopt: async ({ folderId, name }) => { await Mirror.adopt(folderId, name); },
 
     /** @param {{ folderId: BNodeId, stashed: boolean }} request */
-    mirrorSetStashed: ({ folderId, stashed }) => Mirror.setStashed(folderId, stashed),
+    mirrorSetStashed: ({ folderId, stashed, until, note }) => Mirror.setStashed(folderId, stashed, { until, note }),
+
+    /** @param {{ folderId: BNodeId, until?: number, note?: string, clearWoke?: boolean }} request */
+    mirrorSetStashInfo: ({ folderId, until, note, clearWoke }) => Mirror.setStashInfo(folderId, { until, note, clearWoke }),
+
+    /** When each closed window was closed, and after how many days unused ones expire. */
+    async historyClosedTimes() {
+        return { times: await History.getClosedTimes(), days: await Storage.getValue('closed_expire_days') };
+    },
 
     /**
      * Name given in the right-click menu's name window (page/prompt.html).

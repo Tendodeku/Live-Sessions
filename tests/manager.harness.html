@@ -37,11 +37,14 @@
       mk(trip.id, 'Flights {"pinned":true}', 'https://flights.example.com/lis'); mk(trip.id, 'Hotel booking', 'https://hotel.example.com/'); mk(trip.id, 'Things to do – Lisbon', 'https://travel.example.com/lisbon');
       const lsch = mk(laptop.id, 'School {"lsid":"school9999"}'); mk(lsch.id, 'Lecture notes – week 6', 'https://notes.example.edu/w6'); mk(lsch.id, 'Calculus II – Canvas', 'https://canvas.example.edu/courses/12');
       const game = mk(laptop.id, 'Gaming {"lsid":"game000001"}'); mk(game.id, 'Patch notes', 'https://game.example.com/patch'); mk(game.id, 'Build guide', 'https://wiki.example.com/build');
-      const old = mk(dev.id, 'Old project {"lsid":"old0000001","stashed":true}'); mk(old.id, 'Project brief', 'https://docs.example.com/d/brief'); mk(old.id, 'Mockups', 'https://design.example.com/mock');
+      const old = mk(dev.id, `Old project ${JSON.stringify({ lsid: 'old0000001', stashed: true, until: Date.now() + 3 * 86400e3, note: 'pick up after exams' })}`);
+      const back = mk(dev.id, 'Job hunt {"lsid":"job0000001","stashed":true,"woke":true,"note":"apply before Friday"}'); mk(back.id, 'Listings', 'https://jobs.example.com/');
+      const kept = mk(dev.id, 'Recipe – Pasta night {"lsid":"unn0000001","unnamed":true}'); mk(kept.id, 'Recipe – Pasta night', 'https://food.example.com/pasta'); mk(kept.id, 'Shopping list', 'https://list.example.com/');
+      const closedTimes = { trip000001: Date.now() - 12.5 * 86400e3, unn0000001: Date.now() - 86400e3 }; mk(old.id, 'Project brief', 'https://docs.example.com/d/brief'); mk(old.id, 'Mockups', 'https://design.example.com/mock');
       // Imported: a Winger folder copied into this device, and Tab Stash's folder dropped into Live Sessions
       const wf = mk(dev.id, 'Reading list {"private":false}'); mk(wf.id, 'Long article', 'https://read.example.com/a');
       const ts = mk(root.id, 'Tab Stash'); const tss = mk(ts.id, 'saved-2024-05-01T12:00:00.000Z'); mk(tss.id, 'Recipe', 'https://food.example.com/r'); mk(tss.id, 'Video', 'https://video.example.com/v');
-      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id, wf.id, ts.id, tss.id].forEach(reidx);
+      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id, back.id, kept.id, wf.id, ts.id, tss.id].forEach(reidx);
       const tree = id => { const n = { ...nodes.get(id) }; if (n.type === 'folder') n.children = kids(id).sort((a, b) => a.index - b.index).map(c => tree(c.id)); return n; };
 
       const tabsEv = { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(), onActivated: ev() };
@@ -111,10 +114,20 @@
                 f.title = `${w.name} ${JSON.stringify({ lsid: w.lsid, stashed: true })}`;
                 W.splice(W.indexOf(w), 1); changed(); return;
               }
-              case 'mirrorSetStashed': {
-                const f = nodes.get(msg.folderId); const [, json] = f.title.match(/(\{.*\})$/); const { lsid } = JSON.parse(json);
-                f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(msg.stashed ? { lsid, stashed: true } : { lsid }); bmEv.onChanged.fire(); return;
+              case 'mirrorSetStashed': case 'mirrorSetStashInfo': {
+                const f = nodes.get(msg.folderId); const [, json] = f.title.match(/(\{.*\})$/); const meta = JSON.parse(json);
+                const stashed = msg.type === 'mirrorSetStashed' ? msg.stashed : true;
+                const next = { lsid: meta.lsid };
+                if (stashed) {
+                  next.stashed = true;
+                  const until = msg.until !== undefined ? msg.until : meta.until; if (until) next.until = until;
+                  const note = msg.note !== undefined ? msg.note : meta.note; if (note) next.note = note;
+                  if (meta.woke && !msg.until && !msg.clearWoke && msg.type === 'mirrorSetStashInfo') next.woke = true;
+                } else if (meta.unnamed) next.unnamed = true;
+                if (!stashed) closedTimes[meta.lsid] = Date.now();
+                f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(next); bmEv.onChanged.fire(); return;
               }
+              case 'historyClosedTimes': return { times: closedTimes, days: 14 };
               case 'historyTrash': return trash;
               case 'historyVersions': return msg.lsid === 'trip000001' ? [
                 { time: Date.now() - 3600e3, name: 'Trip to Lisbon', tabs: [{ title: 'Flights', url: 'https://flights.example.com/lis' }, { title: 'Old hotel', url: 'https://hotel2.example.com/' }] },
@@ -160,7 +173,7 @@
             }
           },
         },
-        storage: { local: { get: async () => ({}) } },
+        storage: (() => { const d = {}, onChanged = ev(); return { onChanged, local: { get: async k => (k ? { [k]: d[k] } : { ...d }), set: async o => { const c = {}; for (const [k, v] of Object.entries(o)) { c[k] = { newValue: v }; d[k] = v; } onChanged.fire(c, 'local'); } }, session: { set: async () => {} } }; })(),
         sidebarAction: { open: async () => log('open sidebar') },
         extension: { isAllowedIncognitoAccess: async () => true },
       };

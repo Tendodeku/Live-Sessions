@@ -11,6 +11,7 @@ Tabs saved on other devices are read-only here (each device only writes its own 
 import { parseTitleJSON } from '../background/stash.prop.js';
 import { deplaceholderize } from '../background/action.auto.js';
 import * as Name from '../name.js';
+import { folderTitle, parseFolderTitle, snoozePresets, formatWhen, toLocalInput, NOTE_MAX } from '../sessions.js';
 
 /** @import { WindowId, BNodeId, BNode, Tab, Window } from '../types.js' */
 
@@ -45,6 +46,7 @@ import * as Name from '../name.js';
  * @property {{ device: string, folder: BNode }[]} others - Same-name folders saved by other devices
  * @property {Section[]} sections
  * @property {boolean} stashed - Put away with Stash (listed under "Stashed" rather than "Closed")
+ * @property {import('../sessions.js').FolderMeta} meta - Note, snooze, and whether it was kept unnamed
  * @property {number} lastUsed - Time the window was last used (open) or its saved tabs last changed (closed)
  * @property {BNode?} importFolder - A folder Live Sessions didn't make, waiting to be set up
  * @property {string?} importedFrom - Title of the folder it was found in, if not this device's folder or Live Sessions itself
@@ -85,6 +87,9 @@ const state = {
     /** Custom window order (order keys), set by dragging windows. @type {string[]} */ order: readOrder(),
     /** Saved windows deleted on this device, kept for 30 days. @type {import('../background/history.js').DeletedWindow[]} */ trash: [],
     trashOpen: false,
+    /** When this device's closed windows were closed (lsid → ms). @type {Object<string, number>} */ closedTimes: {},
+    /** Closed windows unused this many days go to Recently deleted (0 = never). */ expireDays: 14,
+    /** @type {Category[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed'],
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
 /** @type {Map<string, Group>} */ let groupsByKey = new Map();
@@ -100,6 +105,13 @@ async function load() {
     ]);
     state.currentWindowId = currentWindow.id;
     state.trash = await browser.runtime.sendMessage({ type: 'historyTrash' }).catch(() => []) ?? [];
+    const [closed, { section_order }] = await Promise.all([
+        browser.runtime.sendMessage({ type: 'historyClosedTimes' }).catch(() => null),
+        browser.storage.local.get('section_order').catch(() => ({})),
+    ]);
+    state.closedTimes = closed?.times ?? {};
+    state.expireDays = closed?.days ?? 14;
+    state.sectionOrder = cleanSectionOrder(section_order);
 
     const windowValues = await Promise.all(windows.map(async window => ({
         name: (await browser.sessions.getWindowValue(window.id, 'givenName')) || '',
@@ -147,7 +159,7 @@ async function load() {
         for (const folder of device.children ?? []) {
             if (folder.type !== 'folder')
                 continue;
-            const [name, lsid, stashed] = parseFolderTitle(folder.title);
+            const [name, lsid, stashed, meta] = parseFolderTitle(folder.title);
             if (!lsid) {
                 addImported(folder, isOwn ? null : device.title);
                 continue;
@@ -161,7 +173,7 @@ async function load() {
                 openGroup.ownFolder = folder; // Window is open; its live tabs are shown instead
                 continue;
             }
-            const group = makeGroup(`f:${folder.id}`, name, { ownFolder: folder, lsid, stashed, lastUsed: folderTime(folder) });
+            const group = makeGroup(`f:${folder.id}`, name, { ownFolder: folder, lsid, stashed, meta, lastUsed: folderTime(folder) });
             const section = makeSection(group, null, { type: 'folder', folderId: folder.id });
             section.items = bookmarkItems(folder, section);
             closedGroups.push(group);
@@ -170,10 +182,10 @@ async function load() {
 
     // Other devices' folders join the open or closed window with the same name, or become their own closed window
     for (const { device, folder } of otherDeviceFolders) {
-        const [name, , stashed] = parseFolderTitle(folder.title);
-        let group = [...openGroups, ...closedGroups].find(g => name && g.name === name);
+        const [name, , stashed, meta] = parseFolderTitle(folder.title);
+        let group = [...openGroups, ...closedGroups].find(g => name && g.name === name && !g.meta.unnamed);
         if (!group) {
-            group = makeGroup(`o:${name || folder.id}`, name, { stashed });
+            group = makeGroup(`o:${name || folder.id}`, name, { stashed, meta: { note: meta.note, until: meta.until } });
             closedGroups.push(group);
         } else if (!group.open && !group.ownFolder) {
             group.stashed &&= stashed; // A window only on other devices is stashed if every device stashed it
@@ -205,7 +217,7 @@ async function load() {
  * @param {Partial<Group>} props
  * @returns {Group}
  */
-const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, lastUsed: 0, importFolder: null, importedFrom: null, ...props });
+const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, meta: {}, lastUsed: 0, importFolder: null, importedFrom: null, ...props });
 
 /** @param {BNode} folder @returns {number} */
 const folderTime = folder => folder.dateGroupModified ?? folder.dateAdded ?? 0;
@@ -243,27 +255,20 @@ const bookmarkItems = (folder, section) => (folder.children ?? []).filter(node =
     return { key: `b:${node.id}`, kind: 'bm', id: node.id, index: node.index, title: title || node.url, url: node.url, pinned: !!props?.pinned, section };
 });
 
-/**
- * Same format as background/mirror.js (folderTitle/parseFolderTitle).
- * @param {string} title
- * @returns {[name: string, lsid: string?, stashed: boolean]}
- */
-function parseFolderTitle(title) {
-    const [name, parsed] = parseTitleJSON(title);
-    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null, parsed?.stashed === true];
-}
-
-/**
- * @param {string} name
- * @param {string} lsid
- * @param {boolean} stashed
- * @returns {string}
- */
-const folderTitle = (name, lsid, stashed) => `${name} ${JSON.stringify(stashed ? { lsid, stashed: true } : { lsid })}`;
-
 /** @param {Group} group @returns {Category} */
 const categoryOf = group => group.open ? 'open' : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
-const CATEGORY_HEADINGS = /** @type {[Category, string][]} */ ([['open', 'Open windows'], ['imported', 'Needs setup'], ['closed', 'Closed windows'], ['stashed', 'Stashed']]);
+const HEADINGS = { open: 'Open windows', imported: 'Needs setup', stashed: 'Stashed', closed: 'Closed windows' };
+const DEFAULT_SECTION_ORDER = /** @type {Category[]} */ (['open', 'imported', 'stashed', 'closed']);
+/** @returns {[Category, string][]} Sections in the order the user chose */
+const categoryHeadings = () => state.sectionOrder.map(category => [category, HEADINGS[category]]);
+/**
+ * @param {any} order
+ * @returns {Category[]} A valid order: every section once
+ */
+function cleanSectionOrder(order) {
+    const known = Array.isArray(order) ? order.filter((c, i) => c in HEADINGS && order.indexOf(c) === i) : [];
+    return [...known, ...DEFAULT_SECTION_ORDER.filter(c => !known.includes(c))];
+}
 
 /**
  * Key that identifies a window in the custom order, stable across restarts where possible.
@@ -342,20 +347,20 @@ function render() {
     document.body.classList.toggle('wide', isWide());
     $sort.value = state.sort;
     const query = state.query.toLowerCase();
-    /** @type {[string, { group: Group, filter: Set<string> | true }[]][]} */
-    const lists = CATEGORY_HEADINGS.map(([category, heading]) => [heading,
+    /** @type {[Category, string, { group: Group, filter: Set<string> | true }[]][]} */
+    const lists = categoryHeadings().map(([category, heading]) => [category, heading,
         sortedGroups(category).map(group => ({ group, filter: filterGroup(group, query) })).filter(({ filter }) => filter)]);
-    const visible = lists.flatMap(([, list]) => list);
+    const visible = lists.flatMap(([, , list]) => list);
 
     $nav.replaceChildren();
     $pane.replaceChildren();
 
     if (isWide()) {
         // Left: window list. Right: the selected window, or all search matches
-        for (const [heading, list] of lists) {
+        for (const [category, heading, list] of lists) {
             if (!list.length)
                 continue;
-            $nav.append(h('div', { class: 'listHeading', text: heading }));
+            $nav.append(listHeading(category, heading));
             for (const { group } of list)
                 $nav.append(groupHeader(group, { nav: true }));
         }
@@ -366,10 +371,10 @@ function render() {
         if (!visible.length)
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     } else {
-        for (const [heading, list] of lists) {
+        for (const [category, heading, list] of lists) {
             if (!list.length)
                 continue;
-            $pane.append(h('div', { class: 'listHeading', text: heading }));
+            $pane.append(listHeading(category, heading));
             for (const { group, filter } of list) {
                 const expanded = query ? true : state.expanded.has(group.key);
                 $pane.append(groupHeader(group, { expanded }));
@@ -383,6 +388,17 @@ function render() {
     if (!query && state.trash.length)
         (isWide() ? $nav : $pane).append(trashBlock());
     updateSelectionUI();
+}
+
+/**
+ * @param {Category} category
+ * @param {string} heading
+ * @returns {HTMLElement}
+ */
+function listHeading(category, heading) {
+    const hint = category === 'closed' ? (state.expireDays > 0 ? `Closed windows are kept for ${state.expireDays} days after you last use them, then go to Recently deleted.` : 'Closed windows are kept until you delete them.')
+        : category === 'stashed' ? 'Windows you put away on purpose. They stay until you delete them; a snoozed one comes back by itself.' : null;
+    return h('div', { class: 'listHeading', text: heading, title: hint });
 }
 
 /**
@@ -459,7 +475,7 @@ async function runBg(message, done) {
  * @returns {Set<string>? | true} - true = show all rows
  */
 function filterGroup(group, query) {
-    if (!query || displayName(group).toLowerCase().includes(query))
+    if (!query || displayName(group).toLowerCase().includes(query) || group.meta.note?.toLowerCase().includes(query))
         return true;
     const keys = new Set();
     for (const section of group.sections)
@@ -498,16 +514,38 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (group.open?.incognito) tags.push('private');
     if (group.importFolder) tags.push(group.importedFrom ? `in ${group.importedFrom}` : 'not set up');
     else if (!group.open && !group.ownFolder) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
-    if (!group.open && !group.importFolder && group.lastUsed && Date.now() - group.lastUsed > STALE_MS)
+    if (group.stashed && group.meta.until)
+        tags.push(`⏰ back ${formatWhen(group.meta.until)}`);
+    const left = expiresIn(group);
+    if (left !== null && left <= 3)
+        tags.push(left < 1 ? 'goes today' : `goes in ${Math.ceil(left)}d`);
+    if (group.meta.unnamed && !group.open)
+        tags.push('not named');
+    if (!group.open && !group.importFolder && !group.meta.unnamed && group.lastUsed && Date.now() - group.lastUsed > STALE_MS)
         tags.push('unused 3+ months');
+    if (group.meta.woke) classes.push('woke');
 
     return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null },
         h('span', { class: 'caret', text: '▸' }),
-        h('span', { class: `gname${group.name ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? 'Double-click to rename' : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
-        tags.length ? h('span', { class: 'tag', text: tags.join(' · ') }) : null,
+        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
+        group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
+        group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
+        tags.length ? h('span', { class: 'tag', text: tags.join(' · '), title: left !== null && left <= 3 ? 'Not used for a while: it moves to Recently deleted soon. Open it, or stash it to keep it.' : null }) : null,
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
     );
+}
+
+/**
+ * Days left before a closed (not stashed) window goes to Recently deleted, or null if it doesn't expire.
+ * @param {Group} group
+ * @returns {number?}
+ */
+function expiresIn(group) {
+    if (group.open || group.stashed || !group.ownFolder || !group.lsid || !(state.expireDays > 0))
+        return null;
+    const closedAt = state.closedTimes[group.lsid];
+    return closedAt ? state.expireDays - (Date.now() - closedAt) / 86400000 : state.expireDays;
 }
 
 /**
@@ -523,8 +561,10 @@ function groupMenuItems(group) {
         if (group.open.id !== state.currentWindowId)
             items.push({ label: 'Switch to window', run: () => browser.windows.update(group.open.id, { focused: true }) });
         items.push({ label: group.name ? 'Rename…' : 'Name window…', run: () => startRenameByKey(group.key) });
-        if (!group.open.incognito)
+        if (!group.open.incognito) {
             items.push({ label: 'Stash window', run: () => stashWindow(group) });
+            items.push({ label: 'Stash with snooze or note…', run: () => stashDialog(group) });
+        }
         if (selected.length && section)
             items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
         items.push({ label: 'Duplicate window…', run: () => openCopy(group) });
@@ -554,7 +594,7 @@ function groupMenuItems(group) {
         items.push({ label: 'Open as a copy…', run: () => openCopy(group) });
     }
     if (canRename(group))
-        items.push({ label: 'Rename…', run: () => startRenameByKey(group.key) });
+        items.push({ label: group.meta.unnamed ? 'Name and keep…' : 'Rename…', run: () => startRenameByKey(group.key) });
     if (selected.length && section)
         items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
     if (group.ownFolder) {
@@ -563,9 +603,17 @@ function groupMenuItems(group) {
         items.push({ label: 'Merge windows into this one…', run: () => mergeInto(group) });
         if (group.lsid)
             items.push({ label: 'Version history…', run: () => showVersions(group) });
-        items.push(group.stashed
-            ? { label: 'Move to Closed windows', run: () => setStashed(group, false) }
-            : { label: 'Move to Stashed', run: () => setStashed(group, true) });
+        if (group.stashed) {
+            items.push({ label: group.meta.until || group.meta.note ? 'Change snooze or note…' : 'Snooze or add a note…', run: () => stashDialog(group) });
+            if (group.meta.until)
+                items.push({ label: 'Cancel snooze', run: () => setStashInfo(group, { until: 0 }) });
+            if (group.meta.woke)
+                items.push({ label: 'Clear “back” mark', run: () => setStashInfo(group, { until: 0, clearWoke: true }) });
+            items.push({ label: 'Move to Closed windows', run: () => setStashed(group, false) });
+        } else {
+            items.push({ label: 'Move to Stashed', run: () => setStashed(group, true) });
+            items.push({ label: 'Stash with snooze or note…', run: () => stashDialog(group) });
+        }
     }
     if (group.ownFolder)
         items.push({ label: 'Delete saved window…', run: () => deleteSaved(group), danger: true });
@@ -680,6 +728,12 @@ for (const event of ['onCreated', 'onRemoved', 'onFocusChanged'])
 for (const event of ['onCreated', 'onRemoved', 'onChanged', 'onMoved'])
     browser.bookmarks[event].addListener(scheduleRefresh);
 wideQuery.addEventListener('change', render);
+browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.section_order) {
+        state.sectionOrder = cleanSectionOrder(changes.section_order.newValue);
+        render();
+    }
+});
 
 
 // ─── Actions ────────────────────────────────────────────────────────────────
@@ -947,6 +1001,7 @@ function importBackup() {
 /** Items for the toolbar's ⋯ menu. */
 function toolsMenuItems() {
     const items = [
+        { label: 'Section order…', run: sectionOrderDialog },
         { label: 'Export backup', run: exportBackup },
         { label: 'Import backup…', run: importBackup },
     ];
@@ -1045,7 +1100,7 @@ async function commitRename(group, value) {
     }
     if (!name)
         return;
-    await browser.bookmarks.update(group.ownFolder.id, { title: folderTitle(name, group.lsid, group.stashed) });
+    await browser.bookmarks.update(group.ownFolder.id, { title: folderTitle(name, group.lsid, { ...group.meta, stashed: group.stashed, unnamed: false }) });
 }
 
 /**
@@ -1089,13 +1144,146 @@ const setStashed = (group, stashed) => browser.runtime.sendMessage({ type: 'mirr
     .catch(e => showStatus(e.message));
 
 /**
+ * @param {Group} group
+ * @param {{ until?: number, note?: string, clearWoke?: boolean }} info
+ */
+const setStashInfo = (group, info) => browser.runtime.sendMessage({ type: 'mirrorSetStashInfo', folderId: group.ownFolder.id, ...info })
+    .catch(e => showStatus(e.message));
+
+/**
+ * Stash an open or closed window, or change a stashed one, with an optional snooze and note.
+ * @param {Group} group
+ */
+async function stashDialog(group) {
+    const verb = group.stashed ? 'Save' : 'Stash';
+    const result = await snoozeDialog(group.stashed ? `“${displayName(group)}”` : `Stash “${displayName(group)}”`,
+        group.stashed ? 'Snooze it to have it come back by itself, and add a note to remember why you kept it.'
+            : 'It closes and stays under Stashed until you open it. Snooze it to have it come back by itself.',
+        verb, { until: group.meta.until, note: group.meta.note });
+    if (!result)
+        return;
+    if (group.open) {
+        if (!group.name) {
+            const name = await promptDialog('Name this window to stash it.', 'Name and stash', { value: activeTabTitle(group) });
+            if (!Name.validify(name ?? ''))
+                return;
+            await commitRename(group, name);
+        }
+        showStatus(`Stashing "${displayName(group)}"…`);
+        await browser.runtime.sendMessage({ type: 'mirrorStash', windowId: group.open.id, until: result.until || undefined, note: result.note || undefined })
+            .then(hideStatus, e => showStatus(`Could not stash: ${e.message}`));
+    } else if (group.stashed) {
+        await setStashInfo(group, { until: result.until, note: result.note });
+    } else {
+        await browser.runtime.sendMessage({ type: 'mirrorSetStashed', folderId: group.ownFolder.id, stashed: true, until: result.until || undefined, note: result.note || undefined })
+            .catch(e => showStatus(e.message));
+    }
+    if (result.until)
+        showStatus(`Back ${formatWhen(result.until)}`);
+}
+
+/**
+ * Ask for a snooze time and a note.
+ * @param {string} title
+ * @param {string} text
+ * @param {string} okLabel
+ * @param {{ until?: number, note?: string }} current
+ * @returns {Promise<{ until: number, note: string }?>} `until` 0 = no snooze
+ */
+function snoozeDialog(title, text, okLabel, current) {
+    return new Promise(resolve => {
+        const $overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+        const close = result => { $overlay.remove(); removeEventListener('keydown', onKey, true); resolve(result); };
+        const onKey = event => { if (event.key === 'Escape') { close(null); event.stopImmediatePropagation(); } };
+        const choices = [{ id: 'none', label: 'No snooze', time: 0 }, ...snoozePresets(), { id: 'pick', label: 'Pick a date…', time: -1 }];
+        const hasCurrent = current.until > Date.now();
+        if (hasCurrent)
+            choices.splice(1, 0, { id: 'keep', label: `Keep: back ${formatWhen(current.until)}`, time: current.until });
+        const $list = h('div', { class: 'vlist snoozeList', role: 'radiogroup', 'aria-label': 'Snooze' });
+        const $date = /** @type {HTMLInputElement} */ (h('input', { type: 'datetime-local', class: 'snoozeDate', min: toLocalInput(Date.now()), value: toLocalInput(hasCurrent ? current.until : Date.now() + 86400000), 'aria-label': 'Date and time' }));
+        const $radios = choices.map((choice, i) => {
+            const $radio = /** @type {HTMLInputElement} */ (h('input', { type: 'radio', name: 'snooze', value: choice.id, checked: hasCurrent ? choice.id === 'keep' : i === 0 }));
+            $list.append(h('label', { class: 'vrow pick' }, $radio,
+                h('div', { class: 'vtext' }, h('div', { text: choice.label }), choice.time > 0 && choice.id !== 'keep' ? h('div', { class: 'tag', text: formatWhen(choice.time) }) : null),
+                choice.id === 'pick' ? $date : null));
+            return $radio;
+        });
+        $date.addEventListener('focus', () => { $radios.at(-1).checked = true; });
+        const $note = /** @type {HTMLInputElement} */ (h('input', { type: 'text', class: 'noteInput', maxlength: String(NOTE_MAX), placeholder: 'Note (optional): why you kept it, what to do next', value: current.note ?? '', 'aria-label': 'Note' }));
+        const $ok = h('button', { type: 'button', class: 'primary', text: okLabel });
+        const $cancel = h('button', { type: 'button', text: 'Cancel' });
+        const submit = () => {
+            const choice = choices[$radios.findIndex($r => $r.checked)] ?? choices[0];
+            let until = choice.time;
+            if (choice.id === 'pick') {
+                until = $date.value ? new Date($date.value).getTime() : NaN;
+                if (!(until > Date.now())) {
+                    $date.focus();
+                    $date.setCustomValidity('Pick a time in the future');
+                    $date.reportValidity();
+                    return;
+                }
+            }
+            close({ until, note: $note.value.trim() });
+        };
+        $date.addEventListener('input', () => $date.setCustomValidity(''));
+        $ok.addEventListener('click', submit);
+        $note.addEventListener('keydown', event => { if (event.key === 'Enter') submit(); });
+        $cancel.addEventListener('click', () => close(null));
+        $overlay.addEventListener('click', event => event.target === $overlay && close(null));
+        $overlay.append(h('div', { class: 'box wide' }, h('h3', { text: title }), h('p', { class: 'muted', text }), $note, $list, h('div', { class: 'buttons' }, $cancel, $ok)));
+        document.body.append($overlay);
+        addEventListener('keydown', onKey, true);
+        $note.focus();
+    });
+}
+
+/** Let the user put the sections (Open, Needs setup, Stashed, Closed) in any order. */
+function sectionOrderDialog() {
+    let order = [...state.sectionOrder];
+    const $overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Section order' });
+    const close = () => { $overlay.remove(); removeEventListener('keydown', onKey, true); };
+    const onKey = event => { if (event.key === 'Escape') { close(); event.stopImmediatePropagation(); } };
+    const $list = h('div', { class: 'vlist' });
+    const draw = focusIndex => {
+        $list.replaceChildren();
+        order.forEach((category, i) => {
+            const $up = h('button', { type: 'button', text: '↑', title: 'Move up', 'aria-label': `Move ${HEADINGS[category]} up`, disabled: i === 0 });
+            const $down = h('button', { type: 'button', text: '↓', title: 'Move down', 'aria-label': `Move ${HEADINGS[category]} down`, disabled: i === order.length - 1 });
+            const move = by => { const [c] = order.splice(i, 1); order.splice(i + by, 0, c); draw(i + by); };
+            $up.addEventListener('click', () => move(-1));
+            $down.addEventListener('click', () => move(1));
+            $list.append(h('div', { class: 'vrow' }, h('div', { class: 'vtext', text: HEADINGS[category] }), h('span', { class: 'gactions' }, $up, $down)));
+        });
+        if (focusIndex !== undefined)
+            $list.children[focusIndex]?.querySelector('button:not([disabled])')?.focus();
+    };
+    draw();
+    const $reset = h('button', { type: 'button', text: 'Reset' });
+    const $ok = h('button', { type: 'button', class: 'primary', text: 'Save' });
+    const $cancel = h('button', { type: 'button', text: 'Cancel' });
+    $reset.addEventListener('click', () => { order = [...DEFAULT_SECTION_ORDER]; draw(); });
+    $cancel.addEventListener('click', close);
+    $ok.addEventListener('click', async () => {
+        close();
+        state.sectionOrder = order;
+        await Promise.all([browser.storage.local.set({ section_order: order }), browser.storage.session?.set({ section_order: order })]).catch(() => {});
+        render();
+    });
+    $overlay.addEventListener('click', event => event.target === $overlay && close());
+    $overlay.append(h('div', { class: 'box' }, h('h3', { text: 'Section order' }), h('p', { class: 'muted', text: 'Choose the order of the lists, here and in the toolbar panel.' }), $list, h('div', { class: 'buttons' }, $reset, $cancel, $ok)));
+    document.body.append($overlay);
+    addEventListener('keydown', onKey, true);
+}
+
+/**
  * Close an open window. Named windows stay saved (under "Closed windows"); unnamed ones are gone, so ask first.
  * @param {Group} group
  */
 async function closeWindow(group) {
-    if (!group.name || group.open.incognito) {
+    if (group.open.incognito) {
         const count = tabCount(group);
-        if (count > 1 && !await confirmDialog(`This window isn't saved (only named windows are). Close it and its ${count} tabs?`, 'Close window'))
+        if (count > 1 && !await confirmDialog(`Private windows aren't saved. Close it and its ${count} tabs?`, 'Close window'))
             return;
     }
     await browser.windows.remove(group.open.id);
@@ -1395,7 +1583,7 @@ function groupDropTargetAt(event) {
  * @param {boolean} before
  */
 function moveGroup(group, target, before) {
-    const shown = CATEGORY_HEADINGS.flatMap(([category]) => sortedGroups(category));
+    const shown = categoryHeadings().flatMap(([category]) => sortedGroups(category));
     shown.splice(shown.indexOf(group), 1);
     shown.splice(shown.indexOf(target) + (before ? 0 : 1), 0, group);
     const shownKeys = shown.map(orderKey);

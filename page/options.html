@@ -85,6 +85,21 @@
       </fieldset>
 
       <fieldset>
+        <legend>Closed and stashed windows</legend>
+        <div class="flex gap">
+          <label><span>Keep closed windows for</span> <input class="setting" type="number" size="3" min="0" max="365" name="closed_expire_days"> <span>day(s) after you last use them</span></label>
+        </div>
+        <small>Every window you close is kept under Closed, named or not. After this many days unused it moves to Recently deleted (30 more days there). 0 keeps them until you delete them. Stashed windows are always kept.</small>
+        <div class="flex">
+          <label for="snooze_action">When a stash's snooze ends:</label>
+          <select class="setting" name="snooze_action" id="snooze_action">
+            <option value="reopen">Reopen the window</option>
+            <option value="notify">Only notify me (marked "back")</option>
+          </select>
+        </div>
+      </fieldset>
+
+      <fieldset>
         <legend>General</legend>
         <div class="flex">
           <span>Theme:</span>

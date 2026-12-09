@@ -629,6 +629,80 @@ await test('windows merge: open into open, saved into open, saved into saved', a
     await assert.rejects(Mirror2.mergeWindows([{ windowId: 400 }], { folderId: remote.id }), /saved windows/);
 });
 
+await test('closed unnamed windows are kept under Closed; reopening one makes it an ordinary window again', async () => {
+    await sleep(2500); // Let earlier closes settle (two module copies are loaded in this file, so both react)
+    const before = windowFolders().length;
+    addWindow({ id: 500, urls: ['https://keep1.example/', 'https://keep2.example/'] });
+    browser.windows.onCreated.fire({ id: 500 });
+    browser.tabs.onCreated.fire({ windowId: 500 });
+    await sleep(DEBOUNCE);
+    assert.equal(windowFolders().length, before, 'nothing saved while it is open');
+    closeWindow(500);
+    await sleep(2500);
+    const kept = windowFolders().find(f => f.title.includes('"unnamed":true') && f.title.includes('keep1'));
+    assert.ok(kept, 'kept after closing');
+    assert.match(kept.title, /^T:https:\/\/keep1\.example\/ \{/, 'named after its first tab');
+    assert.deepEqual(urlsIn(kept), ['https://keep1.example/', 'https://keep2.example/']);
+    const windowId = await Mirror2.reopen([kept.id]);
+    assert.ok(W.windows.has(windowId));
+    assert.equal(W.values.get(windowId).givenName, undefined, 'opens unnamed');
+    assert.equal(B.nodes.has(kept.id), false, 'leaves Closed once reopened');
+});
+
+await test('closed windows unused for the set number of days go to Recently deleted; stashed never do', async () => {
+    const old = await bookmarks.create({ parentId: device().id, title: 'Old closed {"lsid":"oldclosed1"}' });
+    await bookmarks.create({ parentId: old.id, title: 'O', url: 'https://old.example/' });
+    const kept = await bookmarks.create({ parentId: device().id, title: 'Old stash {"lsid":"oldstash01","stashed":true}' });
+    await Mirror2.expireClosed(); // First seen: its clock starts now
+    assert.ok(B.nodes.has(old.id));
+    const times = await History.getClosedTimes();
+    times.oldclosed1 = Date.now() - 15 * 86400000;
+    times.oldstash01 = Date.now() - 400 * 86400000;
+    await History.setClosedTimes(times);
+    assert.equal(await Mirror2.expireClosed(), 1);
+    assert.equal(B.nodes.has(old.id), false);
+    assert.ok((await History.getTrash()).some(e => e.name === 'Old closed'), 'recoverable');
+    assert.ok(B.nodes.has(kept.id), 'stashed windows never expire');
+    // 0 days = never
+    const old2 = await bookmarks.create({ parentId: device().id, title: 'Old closed 2 {"lsid":"oldclosed2"}' });
+    await History.setClosedTimes({ ...(await History.getClosedTimes()), oldclosed2: 1 });
+    await browser.storage.session.set({ closed_expire_days: 0 });
+    assert.equal(await Mirror2.expireClosed(), 0);
+    assert.ok(B.nodes.has(old2.id));
+    await browser.storage.session.set({ closed_expire_days: 14 });
+    await Mirror2.setStashed(old2.id, true);
+});
+
+await test('stashes keep a note and a snooze; when it ends the window reopens, or is marked', async () => {
+    const f = await bookmarks.create({ parentId: device().id, title: 'Trip plans {"lsid":"snooze0001","stashed":true}' });
+    await bookmarks.create({ parentId: f.id, title: 'Flights', url: 'https://flights.example/' });
+    const soon = Date.now() - 1000;
+    await Mirror2.setStashInfo(f.id, { until: soon, note: 'book before Friday' });
+    let [, , stashed, meta] = Mirror2.parseFolderTitle(B.nodes.get(f.id).title);
+    assert.ok(stashed);
+    assert.deepEqual([meta.until, meta.note], [soon, 'book before Friday']);
+    // Notify only: marked as back, not opened
+    await browser.storage.session.set({ snooze_action: 'notify' });
+    const windowsBefore = W.windows.size;
+    await Mirror2.wake(f.id);
+    meta = Mirror2.parseFolderTitle(B.nodes.get(f.id).title)[3];
+    assert.equal(meta.woke, true);
+    assert.equal(meta.until, undefined);
+    assert.equal(W.windows.size, windowsBefore, 'not opened');
+    // Reopen (the default)
+    await Mirror2.setStashInfo(f.id, { until: Date.now() - 1000 });
+    assert.ok(!Mirror2.parseFolderTitle(B.nodes.get(f.id).title)[3].woke, 'snoozing again clears the mark');
+    await browser.storage.session.set({ snooze_action: 'reopen' });
+    await Mirror2.wake(f.id);
+    assert.equal(W.windows.size, windowsBefore + 1, 'reopened');
+    // Clearing
+    const g = await bookmarks.create({ parentId: device().id, title: 'Later {"lsid":"snooze0002","stashed":true,"until":99999999999999,"note":"x"}' });
+    await Mirror2.setStashInfo(g.id, { until: 0, note: '' });
+    assert.equal(B.nodes.get(g.id).title, 'Later {"lsid":"snooze0002","stashed":true}');
+    await Mirror2.wake(g.id); // No snooze: nothing happens
+    assert.ok(B.nodes.has(g.id));
+});
+
 await test('the Live Sessions folder is found wherever it is moved', async () => {
     const rootId = root().id;
     await bookmarks.move(rootId, { parentId: 'toolbar_____' });

@@ -147,3 +147,25 @@ footer { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-
     font-weight: 600;
 }
 #toast[hidden] { display: none; }
+
+/* Stash notes and snoozes */
+.status .soft { opacity: .8; }
+.item .label:has(~ .note) { flex: 0 1 auto; max-width: 55%; }
+.item .note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-text-color); font-size: 12px; }
+.item .note::before { content: '— '; opacity: .6; }
+.item .back { flex: none; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--page-bg-color); background: var(--accent-color); }
+.snoozeBox { margin: 8px 0 0 18px; display: flex; flex-direction: column; gap: 6px; }
+.snoozeBox input {
+    font: inherit;
+    color: inherit;
+    background: var(--popup-field-color);
+    border: 1px solid var(--popup-border-color);
+    border-radius: 6px;
+    padding: 4px 7px;
+}
+.snoozeBox input:focus { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+.snoozeBox .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.snoozeBox .chip { padding: 2px 9px; border-radius: 12px; font-size: 12px; }
+.snoozeBox .pickRow { display: flex; gap: 6px; }
+.snoozeBox .pickRow input { flex: 1; min-width: 0; }
+#stashLater[aria-expanded="true"] { border-color: var(--accent-color); }

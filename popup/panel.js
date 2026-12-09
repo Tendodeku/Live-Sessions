@@ -3,7 +3,7 @@ Live Sessions toolbar panel: this window (name, saved status, stash, duplicate, 
 move the current tab to, or reopen. The sidebar and full page have everything else.
 */
 
-import { parseTitleJSON } from '../background/stash.prop.js';
+import { parseFolderTitle, snoozePresets, formatWhen, toLocalInput } from '../sessions.js';
 
 /** @import { WindowId, BNodeId, BNode, Window } from '../types.js' */
 
@@ -18,6 +18,8 @@ import { parseTitleJSON } from '../background/stash.prop.js';
  * @property {boolean} [isPrivate]
  * @property {boolean} [isSaved]
  * @property {boolean} [stashed]
+ * @property {import('../sessions.js').FolderMeta} [meta] - Note, snooze, kept unnamed
+ * @property {number?} [daysLeft] - A closed window: days before it goes to Recently deleted
  * @property {string} [device]
  * @property {string[]} haystack - Lowercased texts to search (name, tab titles and addresses)
  */
@@ -34,19 +36,12 @@ const state = {
     currentSaved: false,
     /** @type {Entry[]} */ entries: [],
     needsSetup: 0,
-    showAllSaved: false,
+    /** @type {Set<string>} Lists showing every entry */ showAll: new Set(),
+    /** @type {string[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed'],
+    expireDays: 14,
     focusIndex: -1,
     allowPrivate: false,
 };
-
-/**
- * @param {string} title
- * @returns {[name: string, lsid: string?, stashed: boolean]}
- */
-function parseFolderTitle(title) {
-    const [name, parsed] = parseTitleJSON(title);
-    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null, parsed?.stashed === true];
-}
 
 /**
  * @param {string} tag
@@ -72,11 +67,17 @@ const send = message => browser.runtime.sendMessage(message);
 // ─── Loading ────────────────────────────────────────────────────────────────
 
 async function load() {
-    const [windows, current, info] = await Promise.all([
+    const [windows, current, info, closed, { section_order }] = await Promise.all([
         browser.windows.getAll({ populate: true, windowTypes: ['normal'] }),
         browser.windows.getCurrent(),
         send({ type: 'mirrorInfo' }).catch(() => null),
+        send({ type: 'historyClosedTimes' }).catch(() => null),
+        browser.storage.local.get('section_order').catch(() => ({})),
     ]);
+    const closedTimes = closed?.times ?? {};
+    state.expireDays = closed?.days ?? 14;
+    if (Array.isArray(section_order))
+        state.sectionOrder = [...section_order, ...['open', 'imported', 'stashed', 'closed'].filter(c => !section_order.includes(c))];
     const values = await Promise.all(windows.map(async w => ({
         name: (await browser.sessions.getWindowValue(w.id, 'givenName')) || '',
         lsid: (await browser.sessions.getWindowValue(w.id, 'lsId')) || null,
@@ -117,13 +118,15 @@ async function load() {
         if (!isOwn && device.children?.some(node => node.url)) { state.needsSetup++; continue; }
         for (const folder of device.children ?? []) {
             if (folder.url) continue;
-            const [name, lsid, stashed] = parseFolderTitle(folder.title);
+            const [name, lsid, stashed, meta] = parseFolderTitle(folder.title);
             if (!lsid) { state.needsSetup++; continue; }
             const bookmarks = (folder.children ?? []).filter(node => node.url);
-            const haystack = [name, ...bookmarks.flatMap(b => [b.title, b.url])].map(text => (text ?? '').toLowerCase());
+            const haystack = [name, meta.note, ...bookmarks.flatMap(b => [b.title, b.url])].map(text => (text ?? '').toLowerCase());
             if (isOwn) {
+                const closedAt = closedTimes[lsid];
+                const daysLeft = stashed || !(state.expireDays > 0) ? null : state.expireDays - (closedAt ? (Date.now() - closedAt) / 86400000 : 0);
                 if (!openLsids.has(lsid))
-                    saved.push({ kind: 'saved', name, count: bookmarks.length, folderIds: [folder.id], stashed, haystack, time: folder.dateGroupModified ?? 0 });
+                    saved.push({ kind: 'saved', name, count: bookmarks.length, folderIds: [folder.id], stashed, meta, daysLeft, haystack, time: folder.dateGroupModified ?? 0 });
             } else if (!openNames.has(name.toLowerCase())) {
                 const key = name.toLowerCase();
                 const entry = remote.get(key);
@@ -138,7 +141,9 @@ async function load() {
         }
     }
     const savedNames = new Set(saved.map(entry => entry.name.toLowerCase()));
-    saved.sort((a, b) => b.time - a.time);
+    // Stashed: ones that are back first, then snoozed ones by when they come back, then the rest. Closed: latest first
+    const rank = e => e.meta?.woke ? 0 : e.meta?.until ? 1 : 2;
+    saved.sort((a, b) => (rank(a) - rank(b)) || ((a.meta?.until ?? 0) - (b.meta?.until ?? 0)) || (b.time - a.time));
     state.entries = [...open, ...saved, ...[...remote.values()].filter(entry => !savedNames.has(entry.name.toLowerCase()))];
 }
 
@@ -155,41 +160,46 @@ function renderCurrent() {
         ? [h('span', { class: 'private', text: 'Private' }), ` · not saved · ${tabs}`]
         : state.currentSaved
             ? [h('span', { class: 'saved', text: '✓ Saved' }), ` · ${tabs} · keeps saving as you go`]
-            : [`Not saved · ${tabs}`]));
-    $('stash').disabled = window.incognito;
+            : [`Not named · ${tabs}`, h('span', { class: 'soft', text: state.expireDays > 0 ? ` · kept ${state.expireDays} days after closing` : ' · kept after closing' })]));
+    $('stash').disabled = $('stashLater').disabled = window.incognito;
 }
 
 function renderList() {
     const query = $search.value.trim().toLowerCase();
     const matches = entry => !query || entry.haystack.some(text => text.includes(query));
     const visible = state.entries.filter(matches);
-    const open = visible.filter(e => e.kind === 'open');
-    const saved = visible.filter(e => e.kind === 'saved');
-    const remote = visible.filter(e => e.kind === 'remote');
-    const savedShown = query || state.showAllSaved ? saved : saved.slice(0, MAX_SAVED);
+    const lists = {
+        open: ['Open windows', visible.filter(e => e.kind === 'open')],
+        stashed: ['Stashed', visible.filter(e => e.kind === 'saved' && e.stashed)],
+        closed: ['Closed windows', visible.filter(e => e.kind === 'saved' && !e.stashed)],
+    };
 
     const children = [];
-    if (open.length) {
-        children.push(h('div', { class: 'heading', text: 'Open windows' }));
-        children.push(...open.map(entry => itemRow(entry, query)));
-    }
-    if (savedShown.length) {
-        children.push(h('div', { class: 'heading', text: 'Saved windows' }));
-        children.push(...savedShown.map(entry => itemRow(entry, query)));
-        if (savedShown.length < saved.length) {
-            const $more = h('div', { class: 'more', text: `Show ${saved.length - savedShown.length} more` });
-            $more.addEventListener('click', () => { state.showAllSaved = true; renderList(); });
+    for (const category of state.sectionOrder) {
+        if (category === 'imported') {
+            if (!query && state.needsSetup) {
+                const $setup = h('div', { class: 'more attention', text: `${state.needsSetup} imported folder${state.needsSetup === 1 ? '' : 's'} need${state.needsSetup === 1 ? 's' : ''} setup →` });
+                $setup.addEventListener('click', openSidebar);
+                children.push($setup);
+            }
+            continue;
+        }
+        const [heading, entries] = lists[category] ?? [null, []];
+        if (!entries.length)
+            continue;
+        const shown = query || category === 'open' || state.showAll.has(category) ? entries : entries.slice(0, MAX_SAVED);
+        children.push(h('div', { class: 'heading', text: heading, title: category === 'closed' ? (state.expireDays > 0 ? `Kept for ${state.expireDays} days after you last use them` : null) : null }));
+        children.push(...shown.map(entry => itemRow(entry, query)));
+        if (shown.length < entries.length) {
+            const $more = h('div', { class: 'more', text: `Show ${entries.length - shown.length} more` });
+            $more.addEventListener('click', () => { state.showAll.add(category); renderList(); });
             children.push($more);
         }
     }
+    const remote = visible.filter(e => e.kind === 'remote');
     if (remote.length) {
         children.push(h('div', { class: 'heading', text: 'On other computers' }));
         children.push(...remote.map(entry => itemRow(entry, query)));
-    }
-    if (!query && state.needsSetup) {
-        const $setup = h('div', { class: 'more attention', text: `${state.needsSetup} imported folder${state.needsSetup === 1 ? '' : 's'} need${state.needsSetup === 1 ? 's' : ''} setup →` });
-        $setup.addEventListener('click', openSidebar);
-        children.push($setup);
     }
     if (!visible.length)
         children.push(h('div', { class: 'empty', text: query ? 'Nothing matches.' : 'No other windows yet. Name this one to keep it saved.' }));
@@ -209,7 +219,8 @@ function itemRow(entry, query) {
     const label = entry.name || entry.title || '(unnamed window)';
     const tags = [];
     if (entry.isPrivate) tags.push('private');
-    if (entry.stashed) tags.push('stashed');
+    if (entry.meta?.until) tags.push(`⏰ ${formatWhen(entry.meta.until)}`);
+    if (entry.daysLeft != null && entry.daysLeft <= 3) tags.push(entry.daysLeft < 1 ? 'goes today' : `goes in ${Math.ceil(entry.daysLeft)}d`);
     if (entry.device) tags.push(`on ${entry.device}`);
     if (query && entry.name && !entry.name.toLowerCase().includes(query)) {
         const tabMatches = entry.haystack.slice(1).filter(text => text.includes(query)).length;
@@ -218,7 +229,9 @@ function itemRow(entry, query) {
 
     const $row = h('div', { class: 'item', role: 'option', title: entry.kind === 'open' ? 'Switch to this window' : 'Open this window' },
         h('span', { class: `dot ${dot}` }),
-        h('span', { class: `label${entry.name ? '' : ' unnamed'}`, text: label }),
+        h('span', { class: `label${entry.name && !entry.meta?.unnamed ? '' : ' unnamed'}`, text: label, title: entry.meta?.unnamed ? 'Kept because it was closed without a name' : null }),
+        entry.meta?.woke ? h('span', { class: 'back', text: 'back', title: 'Its snooze is over' }) : null,
+        entry.meta?.note ? h('span', { class: 'note', text: entry.meta.note, title: entry.meta.note }) : null,
         tags.length ? h('span', { class: 'tag', text: tags.join(' · ') }) : null,
         h('span', { class: 'count', text: String(entry.count) }));
 
@@ -286,7 +299,10 @@ async function saveName() {
     toast(name ? (state.current.incognito ? `Named "${state.currentName}"` : `Saved as "${state.currentName}"`) : 'Name removed; this window is no longer saved');
 }
 
-async function stash() {
+/**
+ * @param {{ until?: number, note?: string }} [info]
+ */
+async function stash({ until, note } = {}) {
     if (!$name.value.trim()) {
         $name.classList.remove('attention');
         void $name.offsetWidth;
@@ -295,8 +311,39 @@ async function stash() {
         return toast('Name the window first, then stash it');
     }
     await saveName();
-    await send({ type: 'mirrorStash', windowId: state.current.id }).catch(e => toast(e.message));
+    await send({ type: 'mirrorStash', windowId: state.current.id, until, note: note || undefined }).catch(e => toast(e.message));
     window.close();
+}
+
+function toggleSnooze() {
+    const $box = $('snoozeBox');
+    $box.hidden = !$box.hidden;
+    $('stashLater').setAttribute('aria-expanded', String(!$box.hidden));
+    if ($box.hidden)
+        return;
+    const $chips = $('snoozeChips');
+    $chips.replaceChildren();
+    const noteValue = () => /** @type {HTMLInputElement} */ ($('note')).value.trim();
+    const $plain = h('button', { type: 'button', class: 'chip', text: 'No snooze', title: 'Stash with just the note' });
+    $plain.addEventListener('click', () => stash({ note: noteValue() }));
+    $chips.append($plain);
+    for (const preset of snoozePresets()) {
+        const $chip = h('button', { type: 'button', class: 'chip', text: preset.label, title: `Comes back ${formatWhen(preset.time)}` });
+        $chip.addEventListener('click', () => stash({ until: preset.time, note: noteValue() }));
+        $chips.append($chip);
+    }
+    const $date = /** @type {HTMLInputElement} */ ($('snoozeDate'));
+    $date.min = toLocalInput(Date.now());
+    $date.value ||= toLocalInput(Date.now() + 86400000);
+    $('note').focus();
+}
+
+function stashAtPicked() {
+    const $date = /** @type {HTMLInputElement} */ ($('snoozeDate'));
+    const until = $date.value ? new Date($date.value).getTime() : NaN;
+    if (!(until > Date.now()))
+        return toast('Pick a time in the future');
+    stash({ until, note: /** @type {HTMLInputElement} */ ($('note')).value.trim() });
 }
 
 async function openSidebar() {
@@ -332,7 +379,7 @@ function setFocus(index) {
     $rows[state.focusIndex]?.scrollIntoView({ block: 'nearest' });
 }
 
-$search.addEventListener('input', () => { state.showAllSaved = false; renderList(); });
+$search.addEventListener('input', () => { state.showAll.clear(); renderList(); });
 $search.addEventListener('keydown', event => {
     const $rows = rows();
     if (event.key === 'ArrowDown') { setFocus(state.focusIndex + 1); event.preventDefault(); }
@@ -350,7 +397,10 @@ $name.addEventListener('keydown', event => {
 });
 $name.addEventListener('change', saveName);
 
-$('stash').addEventListener('click', stash);
+$('stash').addEventListener('click', () => stash());
+$('stashLater').addEventListener('click', toggleSnooze);
+$('snoozePick').addEventListener('click', stashAtPicked);
+$('note').addEventListener('keydown', event => { if (event.key === 'Enter') stash({ note: /** @type {HTMLInputElement} */ ($('note')).value.trim() }); });
 $('duplicate').addEventListener('click', async () => { await send({ type: 'mirrorOpenCopy', windowId: state.current.id }); window.close(); });
 $('tidy').addEventListener('click', async () => {
     const removed = await send({ type: 'mirrorRemoveDuplicates', windowId: state.current.id });

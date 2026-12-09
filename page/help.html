@@ -80,8 +80,8 @@
             <h3>What you see</h3>
             <ul>
               <li><strong>Open windows</strong> with their live tabs.</li>
-              <li><strong>Closed windows</strong>: windows you named and closed, ready to reopen.</li>
-              <li><strong>Stashed</strong>: windows you put away with <strong>Stash</strong>, kept apart from ones you just closed.</li>
+              <li><strong>Stashed</strong>: windows you put away on purpose. They stay until you delete them.</li>
+              <li><strong>Closed windows</strong>: every window you closed, named or not, ready to reopen for a while.</li>
               <li>Windows from your <strong>other computers</strong>, merged by name. A window only saved elsewhere is listed as <em>on Laptop</em>, for example.</li>
             </ul>
           </article>
@@ -116,7 +116,15 @@
             </ul>
           </article>
         </div>
-        <p class="note"><strong>Stash</strong> saves a window one last time, closes it and lists it under <em>Stashed</em>. An unnamed window is named first. <strong>Closed</strong> windows are ones you closed the normal way. Both are saved and reopen the same way; Stashed is just a separate shelf for things you put away on purpose, so <em>Closed windows</em> stays a short list of recent work. Move a window between the two from its ⋯ menu.</p>
+        <h3 id="stashed-closed">Stashed vs Closed</h3>
+        <p><strong>Closed</strong> is short-term memory, and automatic. Every window you close lands there, even one you never named (it's listed by its first tab, in italics, tagged <em>not named</em>). A closed window you don't use for 14 days (change it in <button type="button" class="settingsBtn">Settings</button>) moves to <em>Recently deleted</em>, where it stays 30 more days. A few days before, it's tagged <em>goes in 2d</em>. Reopening a closed window brings it back; naming one (double-click) keeps it as a saved window.</p>
+        <p><strong>Stashed</strong> is long-term, and on purpose. Stash a window and it is saved, closed and kept until you delete it. Two extras:</p>
+        <ul>
+          <li><strong>Snooze</strong>: stash it <em>until</em> this evening, tomorrow morning, next Monday, in a week or a date you pick. When the time comes it reopens by itself (or, if you prefer in Settings, you get a notification and it's marked <strong>back</strong>). Snoozed windows show <em>⏰ back Mon 9:00</em>.</li>
+          <li><strong>Note</strong>: one line about why you kept it, shown next to its name and found by search.</li>
+        </ul>
+        <p>Stash with a snooze or note from a window's ⋯ menu (<em>Stash with snooze or note…</em>), the toolbar panel's <strong>Snooze…</strong> button, or right-click → Live Sessions → <em>Stash until ▸</em>. Change or cancel a snooze from a stashed window's ⋯ menu. Move a window between Closed and Stashed there too.</p>
+        <p class="note"><strong>Order of the lists:</strong> Stashed comes before Closed. To change it, use the toolbar's ⋯ → <em>Section order…</em>; the toolbar panel follows the same order.</p>
         <p class="note"><strong>Merge windows into this one…</strong> (⋯ menu) or <strong>Merge this window into</strong> (right-click) moves tabs from other windows, open or saved, into one. Tabs it already has are skipped. The merged windows close and go to <em>Recently deleted</em>, so a merge can be undone.</p>
         <p class="note">Tabs saved by another computer are shown as <em>read-only</em>. You can open or copy them here, but only that computer changes its own copy. This way two computers never overwrite each other.</p>
       </section>
@@ -128,7 +136,7 @@
         <ul>
           <li><strong>Move tab to</strong>: another open window, a closed saved window (the tab is saved into it and closed here), a new window, or a new saved window. If several tabs are selected, they all move. Hold <kbd>Shift</kbd> to go with them.</li>
           <li><strong>Open link in</strong>: the same choices, for a link.</li>
-          <li><strong>Name / Rename this window</strong>, <strong>Stash this window</strong>, <strong>Duplicate this window</strong> (unsaved) or <strong>Duplicate as a saved window</strong>, and <strong>Close duplicate tabs</strong>.</li>
+          <li><strong>Name / Rename this window</strong>, <strong>Stash this window</strong>, <strong>Stash until ▸</strong> (comes back by itself), <strong>Duplicate this window</strong> (unsaved) or <strong>Duplicate as a saved window</strong>, and <strong>Close duplicate tabs</strong>.</li>
           <li><strong>Open saved window</strong>: reopen any closed or stashed window.</li>
           <li><strong>Open sidebar</strong> and <strong>Open full page</strong>.</li>
         </ul>
@@ -199,11 +207,11 @@
         <div class="cards">
           <article class="card">
             <h3>This window</h3>
-            <p>Type a name and press <kbd>Enter</kbd> to keep the window saved (a green <strong>✓ Saved</strong> shows it is). Clear the name to stop saving it. <strong>Stash</strong>, <strong>Duplicate</strong> and <strong>Close duplicates</strong> are right below.</p>
+            <p>Type a name and press <kbd>Enter</kbd> to keep the window saved (a green <strong>✓ Saved</strong> shows it is). Clear the name to stop saving it. <strong>Stash</strong>, <strong>Snooze…</strong> (stash with a note, or until a time), <strong>Duplicate</strong> and <strong>Close duplicates</strong> are right below.</p>
           </article>
           <article class="card">
             <h3>Other windows</h3>
-            <p>Open windows first (most recent first), then saved windows on this computer, then windows only on other computers. Click one to switch to it or reopen it.</p>
+            <p>Open windows, Stashed and Closed (in the order you chose in the sidebar), then windows only on other computers. Click one to switch to it or reopen it.</p>
           </article>
           <article class="card">
             <h3>Move tabs</h3>
@@ -265,10 +273,6 @@
         <details id="reopened">
           <summary>Reopened tabs</summary>
           <p>Tabs reopened from bookmarks start unloaded, so even big windows open instantly. You can make them load right away in <button type="button" class="settingsBtn">Settings</button>. Pages Firefox won't let extensions open (like <code>about:</code> pages or local files) open as a placeholder tab that tells you what to do.</p>
-        </details>
-        <details id="stash">
-          <summary>Stashing (from Winger)</summary>
-          <p>Winger's original stash feature is still available. Turn it on in <button type="button" class="settingsBtn">Settings</button>. Stashing closes a window and saves it to a separate <em>Stashed Windows</em> folder, and unstashing reopens it and removes the folder. You usually don't need it, because named windows are already saved and reopen from the tab manager.</p>
         </details>
       </section>
 

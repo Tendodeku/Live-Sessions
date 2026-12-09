@@ -9,6 +9,7 @@ import completeUpdate from './update.js';
 
 import { BRING, modify } from '../modifier.js';
 import * as Name from '../name.js';
+import { snoozePresets, formatWhen } from '../sessions.js';
 
 /** @import { WindowId, BNodeId, BNode, Tab } from '../types.js' */
 
@@ -31,6 +32,7 @@ export function init() {
 
     create({ id: 'ls-name', contexts: TAB_CONTEXTS, title: '&Name this window…' });
     create({ id: 'ls-stash', contexts: TAB_CONTEXTS, title: '&Stash this window' });
+    create({ id: 'ls-snooze', contexts: TAB_CONTEXTS, title: 'Stash un&til' });
     create({ id: 'ls-dup', contexts: TAB_CONTEXTS, title: '&Duplicate this window' });
     create({ id: 'ls-dupNamed', contexts: TAB_CONTEXTS, title: 'Duplicate as a &saved window…' });
     create({ id: 'ls-dedupe', contexts: TAB_CONTEXTS, title: 'Close d&uplicate tabs' });
@@ -43,7 +45,7 @@ export function init() {
     create({ id: 'ls-page', contexts: CONTEXTS, title: 'Open &full page' });
 
     // Placeholders so the submenus exist (and don't resize) before their first population
-    for (const parentId of ['ls-move', 'ls-link', 'ls-open', 'ls-merge'])
+    for (const parentId of ['ls-move', 'ls-link', 'ls-open', 'ls-merge', 'ls-snooze'])
         addDynamic({ parentId, id: `${parentId}:-`, title: '…', enabled: false });
 }
 
@@ -84,6 +86,13 @@ export async function handleShow(info, tab) {
     browser.menus.update('ls-move', { title: count > 1 ? `&Move ${count} tabs to` : '&Move tab to' });
     browser.menus.update('ls-name', { title: windowName ? `&Rename "${windowName}"…` : '&Name this window…' });
     browser.menus.update('ls-stash', { enabled: !incognito });
+    browser.menus.update('ls-snooze', { enabled: !incognito });
+
+    // Stash until: it comes back by itself then
+    for (const preset of snoozePresets())
+        addDynamic({ parentId: 'ls-snooze', id: `ls-snooze:t:${preset.time}`, title: `${preset.label} (${formatWhen(preset.time)})` });
+    addDynamic({ parentId: 'ls-snooze', id: 'ls-snooze:sep', type: 'separator' });
+    addDynamic({ parentId: 'ls-snooze', id: 'ls-snooze:more', title: 'Pick a date, add a note… (sidebar)' });
     browser.menus.update('ls-dupNamed', { enabled: !incognito });
 
     // Move tab to / Open link in: open windows, then saved windows, then new windows
@@ -213,6 +222,20 @@ export async function handleClick(info, tab) {
             else
                 openPrompt({ action: 'stash', windowId });
             return true;
+        case 'ls-snooze': {
+            if (kind === 'more') {
+                browser.sidebarAction.open().catch(() => {});
+                return true;
+            }
+            const until = +target;
+            if (!(until > Date.now()))
+                return true;
+            if (await Name.load(windowId))
+                Mirror.stash(windowId, { until }).catch(e => console.warn('Menu: cannot stash', e));
+            else
+                openPrompt({ action: 'stash', windowId, until });
+            return true;
+        }
         case 'ls-dup':
             Mirror.openCopy({ windowId });
             return true;
@@ -291,6 +314,7 @@ async function handleSend(isLink, kind, target, info, tab) {
  * @property {number[]} [tabIds]
  * @property {string} [url]
  * @property {string} [value]
+ * @property {number} [until] - Stash: snooze until this time
  */
 
 /**
@@ -307,7 +331,7 @@ export function openPrompt(request) {
  * @param {PromptRequest} request
  * @param {string} name
  */
-export async function finishPrompt({ action, windowId, tabIds = [], url }, name) {
+export async function finishPrompt({ action, windowId, tabIds = [], url, until }, name) {
     name = Name.validify(name ?? '');
     if (!name && action !== 'name')
         return;
@@ -316,7 +340,7 @@ export async function finishPrompt({ action, windowId, tabIds = [], url }, name)
             return setName(windowId, name);
         case 'stash':
             await setName(windowId, name);
-            return Mirror.stash(windowId);
+            return Mirror.stash(windowId, { until });
         case 'duplicate':
             return Mirror.openCopy({ windowId }, name);
         case 'newNamed': {

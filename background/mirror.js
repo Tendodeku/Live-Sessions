@@ -18,6 +18,8 @@ import { deplaceholderize } from './action.auto.js';
 import * as Action from './action.js';
 import completeUpdate from './update.js';
 import * as History from './history.js';
+import { folderTitle, parseFolderTitle } from '../sessions.js';
+export { folderTitle, parseFolderTitle };
 
 /** @import { WindowId, BNodeId, BNode, Tab, Window } from '../types.js' */
 
@@ -44,6 +46,16 @@ const closingWindows = new Set();
 /** @type {Set<WindowId>} */ const rerun = new Set();
 /** Windows being filled with tabs by reopen(); not mirrored until done. @type {Set<WindowId>} */
 const reopening = new Set();
+/**
+ * Latest tabs of each unnamed window, so it can be kept under "Closed" when it closes.
+ * @type {Map<WindowId, { title: string, url: string }[]>}
+ */
+const unnamedSnapshots = new Map();
+/** Windows that Live Sessions itself closes (stash, merge): not "closed" by the user. @type {Set<WindowId>} */
+const ownRemovals = new Set();
+const UNNAMED_SAVE_DELAY_MS = 2000; // If Firefox is quitting, this never runs: session restore brings the window back instead
+const EXPIRE_ALARM = 'ls:expire';
+const SNOOZE_ALARM = 'ls:snooze:';
 
 /** @type {Promise<BNodeId>?} */ let deviceFolderIdPromise = null;
 
@@ -53,6 +65,8 @@ const reopening = new Set();
 export function init() {
     addListeners();
     waitUntilSettled().then(onSettled);
+    browser.alarms?.onAlarm.addListener(onAlarm);
+    browser.notifications?.onClicked.addListener(onNotificationClicked);
 }
 
 /**
@@ -83,11 +97,14 @@ async function onSettled() {
         if (!isMirrorable(window))
             continue;
         const name = await Name.load(window.id);
-        if (name) {
+        if (name)
             await ensureLsid(window.id, name);
-            schedule(window.id, 0);
-        }
+        schedule(window.id, 0); // Unnamed windows too: their tabs are remembered (not saved) in case they close
     }
+    await dropRestoredUnnamed().catch(e => console.warn('Mirror: cannot check restored windows', e));
+    await expireClosed().catch(e => console.warn('Mirror: cannot expire closed windows', e));
+    await scheduleSnoozes().catch(e => console.warn('Mirror: cannot schedule snoozes', e));
+    browser.alarms?.create(EXPIRE_ALARM, { periodInMinutes: 360 });
 }
 
 
@@ -147,8 +164,17 @@ function addListeners() {
  */
 function onWindowRemoved(windowId) {
     cancel(windowId);
+    const lsid = mirroredWindows.get(windowId)?.lsid;
+    const snapshot = unnamedSnapshots.get(windowId);
     mirroredWindows.delete(windowId);
     closingWindows.delete(windowId);
+    unnamedSnapshots.delete(windowId);
+    if (ownRemovals.delete(windowId) || !settled)
+        return;
+    if (lsid)
+        History.markClosed(lsid); // Starts its time under "Closed"
+    else if (snapshot?.length)
+        setTimeout(() => saveClosedUnnamed(snapshot).catch(e => console.warn('Mirror: cannot keep closed window', e)), UNNAMED_SAVE_DELAY_MS);
 }
 
 /**
@@ -262,8 +288,11 @@ async function syncWindow(windowId, force = false) {
     if (!isMirrorable(window))
         return;
     const name = await Name.load(windowId);
-    if (!name)
+    if (!name) {
+        unnamedSnapshots.set(windowId, await tabItems(window.tabs));
         return;
+    }
+    unnamedSnapshots.delete(windowId);
     const lsid = await ensureLsid(windowId, name);
     const folder = await ensureWindowFolder(lsid, name);
     if (frozen())
@@ -307,23 +336,6 @@ async function ensureLsidNow(windowId, name) {
 
 /** @returns {string} */
 const newLsid = () => crypto.randomUUID().replaceAll('-', '').slice(0, 10);
-
-/**
- * @param {string} name
- * @param {string} lsid
- * @param {{ stashed?: boolean }} [flags] - `stashed`: the window was put away with Stash (shown under "Stashed", not "Closed")
- * @returns {string}
- */
-export const folderTitle = (name, lsid, { stashed } = {}) => `${name} ${JSON.stringify(stashed ? { lsid, stashed: true } : { lsid })}`;
-
-/**
- * @param {string} title
- * @returns {[name: string, lsid: string?, stashed: boolean]}
- */
-export function parseFolderTitle(title) {
-    const [name, parsed] = StashProp.parseTitleJSON(title);
-    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null, parsed?.stashed === true];
-}
 
 /**
  * Find the window's folder inside this device's folder, or create it. Keeps the folder title in step with the window name.
@@ -523,6 +535,13 @@ export async function reopen(folderIds) {
     if (!folders.length)
         return null;
     let ownFolder = folders.find(folder => folder.parentId === deviceFolderId);
+    if (ownFolder && parseFolderTitle(ownFolder.title)[3].unnamed && folders.length === 1) {
+        // An unnamed window kept under Closed: it comes back as an ordinary (unsaved) window, and leaves Closed
+        const windowId = await openCopy({ folderIds: [ownFolder.id] });
+        await browser.bookmarks.removeTree(ownFolder.id);
+        await History.forgetClosed(parseFolderTitle(ownFolder.title)[1]);
+        return windowId;
+    }
     if (ownFolder && !parseFolderTitle(ownFolder.title)[1]) // Made by hand or imported: give it an lsid so the window keeps saving into it
         ownFolder = await adopt(ownFolder.id, parseFolderTitle(ownFolder.title)[0] || 'Window');
     const [name, ownLsid] = ownFolder ? parseFolderTitle(ownFolder.title) : [parseFolderTitle(folders[0].title)[0], null];
@@ -622,7 +641,7 @@ async function isInside(node, ancestorId) {
  * The window then shows under "Stashed" in the manager; reopening it clears the mark (the next sync rewrites the title).
  * @param {WindowId} windowId
  */
-export async function stash(windowId) {
+export async function stash(windowId, { until, note } = {}) {
     const window = await browser.windows.get(windowId).catch(() => null);
     if (!isMirrorable(window))
         throw new Error('Private windows can’t be stashed');
@@ -640,12 +659,15 @@ export async function stash(windowId) {
         const folder = await findWindowFolder(lsid);
         if (!folder)
             throw new Error('Could not find the window’s saved folder');
-        await browser.bookmarks.update(folder.id, { title: folderTitle(name, lsid, { stashed: true }) });
+        await browser.bookmarks.update(folder.id, { title: folderTitle(name, lsid, { stashed: true, until, note }) });
         // Closing the last window would quit Firefox
         const normalWindows = await browser.windows.getAll({ windowTypes: ['normal'] });
         if (normalWindows.length <= 1)
             await browser.windows.create({});
+        ownRemovals.add(windowId);
         await browser.windows.remove(windowId);
+        if (until)
+            scheduleSnooze(folder.id, until);
         console.info(`Mirror: stashed window ${windowId} into folder ${folder.id}`);
     } catch (e) {
         closingWindows.delete(windowId);
@@ -659,16 +681,43 @@ export async function stash(windowId) {
  * @param {BNodeId} folderId
  * @param {boolean} stashed
  */
-export async function setStashed(folderId, stashed) {
+export async function setStashed(folderId, stashed, { until, note } = {}) {
     const [folder, deviceFolderId] = await Promise.all([getNode(folderId), getDeviceFolderId()]);
     if (folder?.type !== 'folder' || folder.parentId !== deviceFolderId)
         throw new Error('Only this device’s saved windows can be changed');
     const [name, lsid] = parseFolderTitle(folder.title);
     if (!lsid)
         return;
-    if ([...mirroredWindows.values()].some(info => info.lsid === lsid))
+    if (await windowIdOfLsid(lsid))
         return; // The window is open; it is neither closed nor stashed
-    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { stashed }) });
+    const meta = parseFolderTitle(folder.title)[3];
+    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, stashed, woke: false, until: until ?? meta.until, note: note ?? meta.note, unnamed: stashed ? false : meta.unnamed }) });
+    if (stashed && until)
+        scheduleSnooze(folderId, until);
+    if (!stashed)
+        await History.markClosed(lsid); // Its time under Closed starts now
+}
+
+/**
+ * Change a stashed window's snooze time (0 = no snooze) and/or note.
+ * @param {BNodeId} folderId
+ * @param {{ until?: number, note?: string, clearWoke?: boolean }} info
+ */
+export async function setStashInfo(folderId, { until, note, clearWoke }) {
+    const [folder, deviceFolderId] = await Promise.all([getNode(folderId), getDeviceFolderId()]);
+    if (folder?.type !== 'folder' || folder.parentId !== deviceFolderId)
+        throw new Error('Only this device’s saved windows can be changed');
+    const [name, lsid, , meta] = parseFolderTitle(folder.title);
+    if (!lsid || !meta.stashed)
+        throw new Error('Only stashed windows have a snooze and a note');
+    const next = { ...meta, woke: until || clearWoke ? false : meta.woke };
+    if (until !== undefined) next.until = until || undefined;
+    if (note !== undefined) next.note = note.trim() || undefined;
+    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, next) });
+    if (until)
+        scheduleSnooze(folderId, until);
+    else if (until === 0)
+        browser.alarms?.clear(SNOOZE_ALARM + folderId);
 }
 
 
@@ -803,8 +852,10 @@ export async function restoreDeleted(id) {
     let [name, lsid, stashed] = parseFolderTitle(entry.title);
     if (!lsid || await findWindowFolder(lsid) || await windowIdOfLsid(lsid))
         lsid = newLsid();
-    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name || entry.name, lsid, { stashed }) });
+    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name || entry.name, lsid, { ...parseFolderTitle(entry.title)[3], stashed }) });
     await History.createBookmarks(entry.children, folder.id);
+    if (!stashed)
+        await History.markClosed(lsid); // A fresh start under Closed
     return folder;
 }
 
@@ -976,7 +1027,8 @@ export async function mergeWindows(sources, target) {
             const normalWindows = await browser.windows.getAll({ windowTypes: ['normal'] });
             if (normalWindows.length <= 1)
                 await browser.windows.create({});
-            await browser.windows.remove(window.id).catch(() => {});
+            ownRemovals.add(window.id);
+            await browser.windows.remove(window.id).catch(() => ownRemovals.delete(window.id));
             if (folder)
                 await History.deleteFolder(folder.id, parseFolderTitle(folder.title)[0]);
         } else if (source.folderId) {
@@ -1061,6 +1113,173 @@ async function saveToFolderUnchecked(folderId, tabs) {
             saved++;
     }
     return saved;
+}
+
+// ─── Closed windows: unnamed ones kept, unused ones expire ───────────────────
+
+/**
+ * Tabs as bookmark data (title carries pinned, container, group…).
+ * @param {Tab[]} tabs
+ * @returns {Promise<{ title: string, url: string }[]>}
+ */
+async function tabItems(tabs) {
+    tabs = tabs.filter(tab => !SKIPPED_URLS.has(deplaceholderize(tab.url))).map(tab => ({ ...tab }));
+    await StashProp.Tab.prepare(tabs);
+    return tabs.map(tab => {
+        delete tab.stashId;
+        delete tab.stashParentId;
+        const url = deplaceholderize(tab.url);
+        return { url, title: StashProp.Tab.stringify(tab, '') || url };
+    });
+}
+
+/**
+ * Keep a closed unnamed window under "Closed", named after its first tab.
+ * @param {{ title: string, url: string }[]} items
+ * @returns {Promise<BNode?>}
+ */
+export async function saveClosedUnnamed(items) {
+    if (!items.length)
+        return null;
+    const first = items[0];
+    const name = (StashProp.parseTitleJSON(first.title)[0] || hostOf(first.url) || 'Window').slice(0, 60);
+    const lsid = newLsid();
+    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name, lsid, { unnamed: true }) });
+    await History.createBookmarks(items, folder.id);
+    await History.markClosed(lsid);
+    console.info(`Mirror: kept closed unnamed window as "${name}" (${items.length} tabs)`);
+    return folder;
+}
+
+/** @param {string} url @returns {string} */
+const hostOf = url => { try { return new URL(url).hostname; } catch { return ''; } };
+
+/**
+ * Firefox may have kept an unnamed window as "closed" while quitting, then restored it. Drop such recent copies.
+ */
+async function dropRestoredUnnamed() {
+    const deviceFolderId = await getDeviceFolderId();
+    const recent = Date.now() - 15 * 60 * 1000;
+    const [folders, windows] = await Promise.all([
+        browser.bookmarks.getSubTree(deviceFolderId).then(([tree]) => tree.children ?? []),
+        browser.windows.getAll({ populate: true, windowTypes: ['normal'] }),
+    ]);
+    const openSets = windows.map(window => window.tabs.map(tab => normalizeUrl(deplaceholderize(tab.url))).filter(Boolean).sort().join('\n'));
+    for (const folder of folders) {
+        if (folder.url || !(folder.dateAdded > recent) || !parseFolderTitle(folder.title)[3].unnamed)
+            continue;
+        const set = (folder.children ?? []).filter(n => n.url).map(n => normalizeUrl(n.url)).sort().join('\n');
+        if (set && openSets.includes(set)) {
+            await browser.bookmarks.removeTree(folder.id);
+            await History.forgetClosed(parseFolderTitle(folder.title)[1]);
+        }
+    }
+}
+
+/**
+ * Closed (not stashed) windows unused for longer than the "closed_expire_days" setting move to Recently deleted.
+ * @returns {Promise<number>} How many expired
+ */
+export async function expireClosed() {
+    const days = await Storage.getValue('closed_expire_days');
+    const deviceFolderId = await getDeviceFolderId();
+    const [folders, openLsids, times] = await Promise.all([
+        browser.bookmarks.getChildren(deviceFolderId),
+        getOpenLsidSet(),
+        History.getClosedTimes(),
+    ]);
+    const now = Date.now();
+    const seen = new Set();
+    let expired = 0, changed = false;
+    for (const folder of folders) {
+        if (folder.url)
+            continue;
+        const [name, lsid, stashed] = parseFolderTitle(folder.title);
+        if (!lsid || stashed || openLsids.has(lsid))
+            continue;
+        seen.add(lsid);
+        if (!times[lsid]) { // First time seen closed (e.g. older folders, set-up imports): the clock starts now
+            times[lsid] = now;
+            changed = true;
+        } else if (days > 0 && now - times[lsid] > days * 86400000) {
+            await History.deleteFolder(folder.id, name);
+            delete times[lsid];
+            changed = true;
+            expired++;
+        }
+    }
+    for (const lsid of Object.keys(times))
+        if (!seen.has(lsid) && !openLsids.has(lsid)) { delete times[lsid]; changed = true; }
+    if (changed)
+        await History.setClosedTimes(times);
+    if (expired)
+        console.info(`Mirror: ${expired} closed window(s) unused for ${days} days moved to Recently deleted`);
+    return expired;
+}
+
+// ─── Snoozed stashes ────────────────────────────────────────────────────────
+
+/**
+ * @param {BNodeId} folderId
+ * @param {number} until
+ */
+function scheduleSnooze(folderId, until) {
+    browser.alarms?.create(SNOOZE_ALARM + folderId, { when: Math.max(until, Date.now() + 1000) });
+}
+
+/** Set an alarm for every snoozed stash on this device (alarms don't survive a restart). */
+async function scheduleSnoozes() {
+    const deviceFolderId = await getDeviceFolderId();
+    for (const folder of await browser.bookmarks.getChildren(deviceFolderId)) {
+        const [, lsid, stashed, meta] = parseFolderTitle(folder.title);
+        if (lsid && stashed && meta.until)
+            scheduleSnooze(folder.id, meta.until);
+    }
+}
+
+/** @param {{ name: string }} alarm */
+async function onAlarm({ name }) {
+    if (name === EXPIRE_ALARM)
+        return expireClosed().catch(e => console.warn('Mirror: cannot expire closed windows', e));
+    if (name.startsWith(SNOOZE_ALARM))
+        return wake(name.slice(SNOOZE_ALARM.length)).catch(e => console.warn('Mirror: cannot wake stash', e));
+}
+
+/**
+ * A snooze is over: reopen the window, or (by setting) mark it and send a notification.
+ * @param {BNodeId} folderId
+ */
+export async function wake(folderId) {
+    const folder = await getNode(folderId);
+    if (!folder)
+        return;
+    const [name, lsid, stashed, meta] = parseFolderTitle(folder.title);
+    if (!lsid || !stashed || !meta.until || meta.until > Date.now() + 5000)
+        return;
+    if (await Storage.getValue('snooze_action') === 'notify') {
+        await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, until: undefined, woke: true }) });
+        notify(folderId, `"${name}" is back`, meta.note ? `${meta.note}\nClick to open it.` : 'Its snooze is over. Click to open it.');
+    } else {
+        await reopen([folderId]);
+        notify(null, `"${name}" is back`, meta.note || 'Reopened from your stash.');
+    }
+}
+
+/**
+ * @param {BNodeId?} folderId - Clicking the notification reopens this saved window
+ * @param {string} title
+ * @param {string} message
+ */
+function notify(folderId, title, message) {
+    browser.notifications?.create(folderId ? SNOOZE_ALARM + folderId : '', {
+        type: 'basic', iconUrl: browser.runtime.getURL('icons/live-sessions.svg'), title, message,
+    }).catch(() => {});
+}
+
+/** @param {string} notificationId */
+function onNotificationClicked(notificationId) {
+    if (notificationId.startsWith(SNOOZE_ALARM))
+        reopen([notificationId.slice(SNOOZE_ALARM.length)]).catch(e => console.warn('Mirror: cannot reopen', e));
 }
 
 // ─── Backup ─────────────────────────────────────────────────────────────────

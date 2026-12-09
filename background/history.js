@@ -35,6 +35,7 @@ Stored in local storage under keys starting with "ls:", which `Storage.init()` l
 export const PREFIX = 'ls:';
 const VERSIONS_PREFIX = `${PREFIX}v:`;
 const TRASH_KEY = `${PREFIX}trash`;
+const CLOSED_KEY = `${PREFIX}closed`;
 
 const MAX_VERSIONS = 25;
 const MAX_TRASH = 50;
@@ -171,5 +172,36 @@ export async function createBookmarks(children, parentId) {
             const folder = await browser.bookmarks.create({ parentId, title: child.title });
             await createBookmarks(child.children, folder.id);
         }
+    }
+}
+
+// ─── When saved windows were closed (for expiring unused ones) ──────────────
+
+/** @returns {Promise<Object<string, number>>} lsid → time it was closed */
+export async function getClosedTimes() {
+    const times = (await browser.storage.local.get(CLOSED_KEY))[CLOSED_KEY];
+    return times && typeof times === 'object' ? times : {};
+}
+
+/** @param {Object<string, number>} times */
+export async function setClosedTimes(times) {
+    await browser.storage.local.set({ [CLOSED_KEY]: times });
+}
+
+/** @param {string} lsid */
+export async function markClosed(lsid) {
+    if (!lsid) return;
+    const times = await getClosedTimes();
+    times[lsid] = Date.now();
+    await setClosedTimes(times);
+}
+
+/** @param {string?} lsid */
+export async function forgetClosed(lsid) {
+    if (!lsid) return;
+    const times = await getClosedTimes();
+    if (lsid in times) {
+        delete times[lsid];
+        await setClosedTimes(times);
     }
 }

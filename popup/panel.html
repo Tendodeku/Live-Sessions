@@ -23,8 +23,17 @@
       <div class="status" id="currentStatus"></div>
       <div class="actions">
         <button type="button" id="stash" title="Close this window and keep it under Stashed">Stash</button>
+        <button type="button" id="stashLater" title="Stash with a note, or snooze it so it comes back by itself" aria-expanded="false" aria-controls="snoozeBox">Snooze…</button>
         <button type="button" id="duplicate" title="Open the same tabs in a new, unsaved window">Duplicate</button>
         <button type="button" id="tidy" title="Close tabs that are open twice">Close duplicates</button>
+      </div>
+      <div class="snoozeBox" id="snoozeBox" hidden>
+        <input id="note" type="text" autocomplete="off" maxlength="200" placeholder="Note (optional): why you're keeping it" aria-label="Note">
+        <div class="chips" id="snoozeChips" role="group" aria-label="Stash until"></div>
+        <div class="pickRow">
+          <input id="snoozeDate" type="datetime-local" aria-label="Pick a date and time">
+          <button type="button" id="snoozePick">Stash until then</button>
+        </div>
       </div>
     </section>
 
