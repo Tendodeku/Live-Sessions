@@ -46,8 +46,10 @@ import * as Name from '../name.js';
  * @property {Section[]} sections
  * @property {boolean} stashed - Put away with Stash (listed under "Stashed" rather than "Closed")
  * @property {number} lastUsed - Time the window was last used (open) or its saved tabs last changed (closed)
+ * @property {BNode?} importFolder - A folder Live Sessions didn't make, waiting to be set up
+ * @property {string?} importedFrom - Title of the folder it was found in, if not this device's folder or Live Sessions itself
  */
-/** @typedef {'open' | 'closed' | 'stashed'} Category */
+/** @typedef {'open' | 'imported' | 'closed' | 'stashed'} Category */
 /** @typedef {'custom' | 'name' | 'recent' | 'tabs'} SortMode */
 
 const IS_PAGE = location.hash === '#page';
@@ -120,15 +122,32 @@ async function load() {
     });
 
     // Saved folders: Live Sessions / <device> / <window>
+    // Folders Live Sessions didn't make (no lsid, e.g. copied from Winger or Tab Stash) are listed under "Needs setup".
     /** @type {{ device: string, folder: BNode }[]} */ const otherDeviceFolders = [];
+    /** @type {Group[]} */ const importedGroups = [];
+    const addImported = (folder, where) => {
+        const [name] = parseFolderTitle(folder.title);
+        const group = makeGroup(`i:${folder.id}`, name, { importFolder: folder, importedFrom: where, lastUsed: folderTime(folder) });
+        const section = makeSection(group, null, { type: 'folder', folderId: folder.id });
+        section.items = bookmarkItems(folder, section);
+        importedGroups.push(group);
+    };
     for (const device of root?.children ?? []) {
         if (device.type !== 'folder')
             continue;
         const isOwn = device.id === info.deviceFolderId;
+        if (!isOwn && device.children?.some(node => node.url)) {
+            addImported(device, null); // A window's folder dropped straight into Live Sessions
+            continue;
+        }
         for (const folder of device.children ?? []) {
             if (folder.type !== 'folder')
                 continue;
             const [name, lsid, stashed] = parseFolderTitle(folder.title);
+            if (!lsid) {
+                addImported(folder, isOwn ? null : device.title);
+                continue;
+            }
             if (!isOwn) {
                 otherDeviceFolders.push({ device: device.title, folder });
                 continue;
@@ -162,7 +181,7 @@ async function load() {
         section.items = bookmarkItems(folder, section);
     }
 
-    state.groups = [...openGroups, ...closedGroups];
+    state.groups = [...openGroups, ...importedGroups, ...closedGroups];
     groupsByKey = new Map(state.groups.map(g => [g.key, g]));
     itemsByKey = new Map();
     for (const group of state.groups)
@@ -182,7 +201,7 @@ async function load() {
  * @param {Partial<Group>} props
  * @returns {Group}
  */
-const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, lastUsed: 0, ...props });
+const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, lastUsed: 0, importFolder: null, importedFrom: null, ...props });
 
 /** @param {BNode} folder @returns {number} */
 const folderTime = folder => folder.dateGroupModified ?? folder.dateAdded ?? 0;
@@ -239,15 +258,15 @@ function parseFolderTitle(title) {
 const folderTitle = (name, lsid, stashed) => `${name} ${JSON.stringify(stashed ? { lsid, stashed: true } : { lsid })}`;
 
 /** @param {Group} group @returns {Category} */
-const categoryOf = group => group.open ? 'open' : group.stashed ? 'stashed' : 'closed';
-const CATEGORY_HEADINGS = /** @type {[Category, string][]} */ ([['open', 'Open windows'], ['closed', 'Closed windows'], ['stashed', 'Stashed']]);
+const categoryOf = group => group.open ? 'open' : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
+const CATEGORY_HEADINGS = /** @type {[Category, string][]} */ ([['open', 'Open windows'], ['imported', 'Needs setup'], ['closed', 'Closed windows'], ['stashed', 'Stashed']]);
 
 /**
  * Key that identifies a window in the custom order, stable across restarts where possible.
  * @param {Group} group
  * @returns {string}
  */
-const orderKey = group => group.lsid ? `l:${group.lsid}` : group.open ? `w:${group.open.id}` : `n:${group.name}`;
+const orderKey = group => group.lsid ? `l:${group.lsid}` : group.open ? `w:${group.open.id}` : group.importFolder ? `i:${group.importFolder.id}` : `n:${group.name}`;
 
 /**
  * Groups of one category, in the chosen sort order.
@@ -397,16 +416,19 @@ function groupHeader(group, { nav, title, expanded } = {}) {
             actions.append(h('button', { type: 'button', dataset: { action: 'focusWindow' }, title: 'Switch to this window', text: 'Go' }));
         if (!group.open && (group.ownFolder || group.others.length))
             actions.append(h('button', { type: 'button', dataset: { action: 'reopen' }, title: 'Reopen this window', text: 'Open' }));
+        if (group.importFolder)
+            actions.append(h('button', { type: 'button', class: 'setup', dataset: { action: 'setup' }, title: 'Name this folder and turn it into a saved window', text: 'Set up' }));
     }
     actions.append(h('button', { type: 'button', class: 'more', dataset: { action: 'menu' }, title: 'More actions', 'aria-haspopup': 'menu', text: '⋯' }));
 
     const tags = [];
     if (group.open?.incognito) tags.push('private');
-    if (!group.open && !group.ownFolder) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
+    if (group.importFolder) tags.push(group.importedFrom ? `in ${group.importedFrom}` : 'not set up');
+    else if (!group.open && !group.ownFolder) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
 
     return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null },
         h('span', { class: 'caret', text: '▸' }),
-        h('span', { class: `gname${group.name ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? 'Double-click to rename' : null }),
+        h('span', { class: `gname${group.name ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? 'Double-click to rename' : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         tags.length ? h('span', { class: 'tag', text: tags.join(' · ') }) : null,
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
@@ -433,6 +455,14 @@ function groupMenuItems(group) {
         items.push({ label: 'Duplicate window…', run: () => openCopy(group) });
         items.push({ label: 'New tab in window', run: () => browser.tabs.create({ windowId: group.open.id }) });
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
+        return items;
+    }
+    if (group.importFolder) {
+        items.push({ label: 'Set up…', run: () => setUp(group) });
+        items.push({ label: 'Open as unsaved window', run: () => openCopy(group, { ask: false }) });
+        if (selected.length && section)
+            items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
+        items.push({ label: 'Delete folder…', run: () => deleteSaved(group), danger: true });
         return items;
     }
     if (group.ownFolder || group.others.length)
@@ -632,7 +662,7 @@ async function openCopy(group, { ask = true } = {}) {
     }
     const source = group.open
         ? { windowId: group.open.id }
-        : { folderIds: [(group.ownFolder ?? group.others[0].folder).id] };
+        : { folderIds: [(group.ownFolder ?? group.importFolder ?? group.others[0].folder).id] };
     showStatus(`Opening a copy of "${displayName(group)}"…`);
     await browser.runtime.sendMessage({ type: 'mirrorOpenCopy', ...source, name })
         .then(hideStatus, e => showStatus(`Could not open a copy: ${e.message}`));
@@ -642,10 +672,40 @@ async function openCopy(group, { ask = true } = {}) {
  * @param {Group} group
  */
 async function deleteSaved(group) {
+    const folder = group.ownFolder ?? group.importFolder;
     const count = mainSection(group)?.items.length ?? 0;
-    if (!await confirmDialog(`Delete the saved window "${displayName(group)}" and its ${count} tab(s)? This can't be undone.`, 'Delete'))
+    const what = group.importFolder ? `the folder "${displayName(group)}"` : `the saved window "${displayName(group)}"`;
+    if (!await confirmDialog(`Delete ${what} and its ${count} tab(s)? This can't be undone.`, 'Delete'))
         return;
-    await browser.bookmarks.removeTree(group.ownFolder.id);
+    await browser.bookmarks.removeTree(folder.id);
+}
+
+/**
+ * Turn an imported folder into one of this device's saved windows: ask for a name (suggesting one), then let the background
+ * move it into this device's folder and tag it.
+ * @param {Group} group
+ */
+async function setUp(group) {
+    const name = await promptDialog(
+        `Name this window to keep it saved with Live Sessions. Its ${tabCount(group)} tab(s) stay as they are${group.importedFrom ? `, and it moves out of "${group.importedFrom}" into this computer's folder` : ''}.`,
+        'Set up', { value: suggestName(group.name), placeholder: 'Window name' });
+    if (!Name.validify(name ?? ''))
+        return;
+    await browser.runtime.sendMessage({ type: 'mirrorAdopt', folderId: group.importFolder.id, name })
+        .catch(e => showStatus(`Could not set up: ${e.message}`));
+}
+
+/**
+ * Suggest a readable name for an imported folder, e.g. Tab Stash's "saved-2024-05-01T12:00:00.000Z" -> "Saved 1 May 2024".
+ * @param {string} title
+ * @returns {string}
+ */
+function suggestName(title) {
+    const match = title.match(/^saved-(\d{4}-\d{2}-\d{2}T[\d:.]+Z?)$/);
+    const date = match && new Date(match[1]);
+    if (date && !isNaN(date))
+        return `Saved ${date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    return title;
 }
 
 /** @param {Group} group @returns {boolean} */
@@ -835,6 +895,7 @@ document.addEventListener('click', async event => {
         switch (action) {
             case 'focusWindow': return browser.windows.update(group.open.id, { focused: true });
             case 'reopen': return reopen(group);
+            case 'setup': return setUp(group);
             case 'menu': return openMenu(groupMenuItems(group), $action);
         }
         return;

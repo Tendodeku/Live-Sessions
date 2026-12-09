@@ -405,9 +405,9 @@ async function writeTabs(tabs, folderId, windowId, force = false) {
     if (frozen())
         return;
     for (const node of current.slice(position)) {
-        if (node.parentId !== folderId)
-            continue;
-        await (node.type === 'folder' ? browser.bookmarks.removeTree(node.id) : browser.bookmarks.remove(node.id));
+        if (node.parentId !== folderId || !node.url)
+            continue; // Subfolders and separators (e.g. in an imported Tab Stash folder) are left alone
+        await browser.bookmarks.remove(node.id);
     }
 }
 
@@ -456,13 +456,16 @@ async function findOrCreateDeviceFolder() {
  * @returns {Promise<BNodeId>}
  */
 async function findOrCreateRootFolder() {
+    // The "Live Sessions" folder can be anywhere (toolbar, menu, Other Bookmarks, inside another folder).
+    // Moving it keeps its id, so the remembered id still works; otherwise look it up by title.
     const { _mirror_root_id } = await Storage.getDict(['_mirror_root_id']);
     const existing = _mirror_root_id && await getNode(_mirror_root_id);
     if (existing?.type === 'folder')
         return existing.id;
-    const children = await browser.bookmarks.getChildren(ROOT_PARENT_ID);
-    const root = children.find(node => node.type === 'folder' && node.title === ROOT_TITLE)
-        ?? await browser.bookmarks.create({ parentId: ROOT_PARENT_ID, title: ROOT_TITLE });
+    const found = (await browser.bookmarks.search({ title: ROOT_TITLE }).catch(() => []))
+        .filter(node => node.type === 'folder' && node.title === ROOT_TITLE)
+        .sort((a, b) => (a.dateAdded ?? 0) - (b.dateAdded ?? 0)); // Oldest, if there are several
+    const root = found[0] ?? await browser.bookmarks.create({ parentId: ROOT_PARENT_ID, title: ROOT_TITLE });
     await Storage.set({ _mirror_root_id: root.id });
     return root.id;
 }
@@ -516,7 +519,9 @@ export async function reopen(folderIds) {
     const folders = (await Promise.all(folderIds.map(getNode))).filter(folder => folder?.type === 'folder');
     if (!folders.length)
         return null;
-    const ownFolder = folders.find(folder => folder.parentId === deviceFolderId);
+    let ownFolder = folders.find(folder => folder.parentId === deviceFolderId);
+    if (ownFolder && !parseFolderTitle(ownFolder.title)[1]) // Made by hand or imported: give it an lsid so the window keeps saving into it
+        ownFolder = await adopt(ownFolder.id, parseFolderTitle(ownFolder.title)[0] || 'Window');
     const [name, ownLsid] = ownFolder ? parseFolderTitle(ownFolder.title) : [parseFolderTitle(folders[0].title)[0], null];
 
     if (ownLsid) {
@@ -564,6 +569,48 @@ export async function reopen(folderIds) {
     console.info(`Mirror: reopened "${name}" from ${folders.length} folder(s) as window ${windowId}`);
     return windowId;
 }
+
+// ─── Imported folders ───────────────────────────────────────────────────────
+
+/**
+ * Set up a folder that Live Sessions didn't make (e.g. copied from Winger or Tab Stash) as one of this device's saved windows:
+ * move it into this device's folder and give it a name and an lsid. Its bookmarks are kept as they are.
+ * @param {BNodeId} folderId - Must be inside the Live Sessions folder
+ * @param {string} name
+ * @returns {Promise<BNode>}
+ */
+export async function adopt(folderId, name) {
+    name = Name.validify(name ?? '');
+    if (!name)
+        throw new Error('A name is needed');
+    const [folder, deviceFolderId] = await Promise.all([getNode(folderId), getDeviceFolderId()]);
+    const { rootId } = await getFolderIds();
+    if (folder?.type !== 'folder' || !await isInside(folder, rootId) || folder.id === deviceFolderId)
+        throw new Error('Only folders inside the Live Sessions folder can be set up');
+    const [, oldLsid, stashed] = parseFolderTitle(folder.title);
+    if (oldLsid && folder.parentId === deviceFolderId)
+        throw new Error('This folder is already a saved window');
+    if (folder.parentId !== deviceFolderId)
+        await browser.bookmarks.move(folderId, { parentId: deviceFolderId });
+    await browser.bookmarks.update(folderId, { title: folderTitle(name, newLsid(), { stashed }) });
+    console.info(`Mirror: set up folder ${folderId} as "${name}"`);
+    return getNode(folderId);
+}
+
+/**
+ * @param {BNode} node
+ * @param {BNodeId} ancestorId
+ * @returns {Promise<boolean>}
+ */
+async function isInside(node, ancestorId) {
+    for (let depth = 0; node?.parentId && depth < 20; depth++) {
+        if (node.parentId === ancestorId)
+            return true;
+        node = await getNode(node.parentId);
+    }
+    return false;
+}
+
 
 // ─── Stashing ───────────────────────────────────────────────────────────────
 

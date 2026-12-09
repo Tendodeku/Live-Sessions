@@ -3,7 +3,9 @@
 :root {
     --row-height: 28px;
     --radius: 6px;
+    --import-color: #b35c00;
 }
+body.dark { --import-color: #ffb454; }
 
 * { box-sizing: border-box; }
 
@@ -135,6 +137,13 @@ body.wide #pane { padding: 10px 16px; }
 .ghead.current .gname { font-weight: 700; }
 .ghead.closed .gname,
 .ghead.stashed .gname { color: var(--muted-text-color); }
+.ghead.imported .gname { color: var(--import-color); }
+.ghead.imported .tag { color: var(--import-color); }
+.gactions button.setup {
+    color: var(--import-color);
+    border-color: var(--import-color);
+    font-weight: 600;
+}
 .ghead.dropBefore { box-shadow: inset 0 2px 0 var(--accent-color); }
 .ghead.dropAfter { box-shadow: inset 0 -2px 0 var(--accent-color); }
 .ghead.private .gname { color: var(--private-text-color); }

@@ -42,6 +42,7 @@ const bookmarks = {
     update: async (id, { title, url }) => { const n = B.nodes.get(id); if (title !== undefined) n.title = title; if (url) n.url = url; return copy(n); },
     move: async (id, { parentId, index }) => { const n = B.nodes.get(id); const old = n.parentId; insertAt(n, parentId ?? old, index); reindex(old); return copy(n); },
     remove: async id => { const n = B.nodes.get(id); if (kids(id).length) throw new Error('not empty'); B.nodes.delete(id); reindex(n.parentId); },
+    search: async ({ title }) => [...B.nodes.values()].filter(n => n.title === title).map(copy),
     removeTree: async id => { const n = B.nodes.get(id); const del = x => { kids(x).forEach(c => del(c.id)); B.nodes.delete(x); }; del(id); reindex(n.parentId); },
 };
 
@@ -416,6 +417,56 @@ await test('duplicating an open window without a name makes an unsaved window', 
     assert.equal(W.values.get(copyId).givenName, undefined);
     await sleep(DEBOUNCE);
     assert.equal(windowFolders().length, foldersBefore);
+});
+
+await test('a Winger-style folder in this device folder is set up when reopened, keeping its tabs', async () => {
+    const winger = await bookmarks.create({ parentId: device().id, title: 'Reading {"private":false}' });
+    await bookmarks.create({ parentId: winger.id, title: 'Article {"pinned":true}', url: 'https://read.example/' });
+    const foldersBefore = windowFolders().length;
+    const windowId = await Mirror2.reopen([winger.id]);
+    const [name, lsid] = Mirror2.parseFolderTitle(B.nodes.get(winger.id).title);
+    assert.equal(name, 'Reading');
+    assert.ok(lsid, 'folder got an lsid');
+    assert.equal(W.values.get(windowId).lsId, lsid, 'window linked to the same folder');
+    await sleep(DEBOUNCE);
+    assert.equal(windowFolders().length, foldersBefore, 'no duplicate folder');
+    assert.deepEqual(urlsIn(winger), ['https://read.example/']);
+    closeWindow(windowId);
+    await sleep(300);
+});
+
+await test('setting up a Tab Stash folder moves it into this device and keeps its subfolders', async () => {
+    const tabStash = await bookmarks.create({ parentId: root().id, title: 'Tab Stash' });
+    const saved = await bookmarks.create({ parentId: tabStash.id, title: 'saved-2024-05-01T12:00:00.000Z' });
+    await bookmarks.create({ parentId: saved.id, title: 'One', url: 'https://one.example/' });
+    const sub = await bookmarks.create({ parentId: saved.id, title: 'Nested' });
+    await bookmarks.create({ parentId: sub.id, title: 'Deep', url: 'https://deep.example/' });
+    await assert.rejects(Mirror2.adopt(saved.id, '  '), /name/);
+    await Mirror2.adopt(saved.id, 'Research');
+    const node = B.nodes.get(saved.id);
+    assert.equal(node.parentId, device().id, 'moved into this device folder');
+    assert.equal(Mirror2.parseFolderTitle(node.title)[0], 'Research');
+    assert.ok(Mirror2.parseFolderTitle(node.title)[1]);
+    // Open it, change the tabs: the nested folder must survive syncing
+    const windowId = await Mirror2.reopen([saved.id]);
+    addTab(windowId, 'https://two.example/');
+    await sleep(DEBOUNCE);
+    assert.deepEqual(urlsIn(saved).filter(Boolean), ['https://one.example/', 'https://two.example/']);
+    assert.ok(B.nodes.has(sub.id), 'subfolder kept');
+    assert.deepEqual(urlsIn(sub), ['https://deep.example/']);
+    closeWindow(windowId);
+    await sleep(300);
+    await assert.rejects(Mirror2.adopt(outside.id, 'Nope'), /inside the Live Sessions folder/);
+});
+
+await test('the Live Sessions folder is found wherever it is moved', async () => {
+    const rootId = root().id;
+    await bookmarks.move(rootId, { parentId: 'toolbar_____' });
+    delete browser.storage._local.d._mirror_root_id; // As if the remembered id were lost
+    const Mirror3 = await import('../background/mirror.js?moved');
+    const ids = await Mirror3.getFolderIds();
+    assert.equal(ids.rootId, rootId, 'same folder, now in the toolbar');
+    assert.equal(kids('unfiled_____').filter(n => n.title === 'Live Sessions').length, 0, 'no new folder made');
 });
 
 console.log(`\n${passed} tests passed`);

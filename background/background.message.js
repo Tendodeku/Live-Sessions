@@ -207,6 +207,9 @@ const INTERNAL = {
     /** @param {{ folderIds?: BNodeId[], windowId?: WindowId, name?: string }} request */
     mirrorOpenCopy: ({ folderIds, windowId, name }) => Mirror.openCopy({ folderIds, windowId }, name),
 
+    /** @param {{ folderId: BNodeId, name: string }} request */
+    mirrorAdopt: async ({ folderId, name }) => { await Mirror.adopt(folderId, name); },
+
     /** @param {{ folderId: BNodeId, stashed: boolean }} request */
     mirrorSetStashed: ({ folderId, stashed }) => Mirror.setStashed(folderId, stashed),
 

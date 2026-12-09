@@ -37,7 +37,10 @@
       const lsch = mk(laptop.id, 'School {"lsid":"school9999"}'); mk(lsch.id, 'Lecture notes – week 6', 'https://notes.example.edu/w6'); mk(lsch.id, 'Calculus II – Canvas', 'https://canvas.example.edu/courses/12');
       const game = mk(laptop.id, 'Gaming {"lsid":"game000001"}'); mk(game.id, 'Patch notes', 'https://game.example.com/patch'); mk(game.id, 'Build guide', 'https://wiki.example.com/build');
       const old = mk(dev.id, 'Old project {"lsid":"old0000001","stashed":true}'); mk(old.id, 'Project brief', 'https://docs.example.com/d/brief'); mk(old.id, 'Mockups', 'https://design.example.com/mock');
-      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id].forEach(reidx);
+      // Imported: a Winger folder copied into this device, and Tab Stash's folder dropped into Live Sessions
+      const wf = mk(dev.id, 'Reading list {"private":false}'); mk(wf.id, 'Long article', 'https://read.example.com/a');
+      const ts = mk(root.id, 'Tab Stash'); const tss = mk(ts.id, 'saved-2024-05-01T12:00:00.000Z'); mk(tss.id, 'Recipe', 'https://food.example.com/r'); mk(tss.id, 'Video', 'https://video.example.com/v');
+      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id, wf.id, ts.id, tss.id].forEach(reidx);
       const tree = id => { const n = { ...nodes.get(id) }; if (n.type === 'folder') n.children = kids(id).sort((a, b) => a.index - b.index).map(c => tree(c.id)); return n; };
 
       const tabsEv = { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(), onActivated: ev() };
@@ -107,6 +110,11 @@
               case 'mirrorSetStashed': {
                 const f = nodes.get(msg.folderId); const [, json] = f.title.match(/(\{.*\})$/); const { lsid } = JSON.parse(json);
                 f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(msg.stashed ? { lsid, stashed: true } : { lsid }); bmEv.onChanged.fire(); return;
+              }
+              case 'mirrorAdopt': {
+                const f = nodes.get(msg.folderId); const lsid = `adopt${f.id}`;
+                const oldParent = f.parentId; f.parentId = dev.id; f.index = 999; reidx(oldParent); reidx(dev.id);
+                f.title = `${msg.name} ${JSON.stringify({ lsid })}`; bmEv.onChanged.fire(); return;
               }
               case 'mirrorOpenCopy': {
                 const id = Math.max(...W.map(w => w.id)) + 1;
