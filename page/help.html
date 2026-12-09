@@ -20,6 +20,8 @@
         <a href="#saving">Saving &amp; sync</a>
         <a href="#panel">Panel</a>
         <a href="#name">Names</a>
+        <a href="#menu">Right-click</a>
+        <a href="#safety">Safety nets</a>
         <a href="#shortcuts">Shortcuts</a>
       </nav>
       <span class="topbar-buttons">
@@ -107,6 +109,8 @@
               <li><strong>Go</strong> switches to an open window. <strong>Open</strong> reopens a closed or stashed window; it picks up where it left off and keeps saving to the same folder.</li>
               <li>The <strong>⋯</strong> button (or right-click) has everything else: rename, stash, close, open with the tabs from every device, move between Closed and Stashed, and delete.</li>
               <li><strong>Duplicate window</strong> (open windows) and <strong>Open as a copy</strong> (saved windows) open the same tabs in a new window and leave the original alone. Leave the name blank for a window that isn't saved, or name it to save it as a new window. <strong>Open as unsaved window</strong> does the blank-name version in one click.</li>
+              <li><strong>Add missing tabs from &lt;computer&gt;</strong> brings in tabs that the same window has on another computer. <strong>Close duplicate tabs</strong> tidies a window up.</li>
+              <li>Closed windows you haven't used in 3 months are tagged <em>unused 3+ months</em>.</li>
               <li><strong>Double-click</strong> a name to rename it.</li>
               <li><strong>+ Window</strong> opens a new window; give it a name to keep it saved. <strong>Sort</strong> orders windows by your own order, name, recent use or number of tabs.</li>
             </ul>
@@ -114,6 +118,31 @@
         </div>
         <p class="note"><strong>Stash</strong> saves a window one last time, closes it and lists it under <em>Stashed</em>. An unnamed window is named first. Stash also works from the panel's stash button.</p>
         <p class="note">Tabs saved by another computer are shown as <em>read-only</em>. You can open or copy them here, but only that computer changes its own copy. This way two computers never overwrite each other.</p>
+      </section>
+
+      <!-- Right-click menu -->
+      <section id="menu">
+        <h2>Right-click menu</h2>
+        <p>Right-click a tab, a page or a link and choose <strong>Live Sessions</strong>:</p>
+        <ul>
+          <li><strong>Move tab to</strong>: another open window, a closed saved window (the tab is saved into it and closed here), a new window, or a new saved window. If several tabs are selected, they all move. Hold <kbd>Shift</kbd> to go with them.</li>
+          <li><strong>Open link in</strong>: the same choices, for a link.</li>
+          <li><strong>Name / Rename this window</strong>, <strong>Stash this window</strong>, <strong>Duplicate this window</strong> (unsaved) or <strong>Duplicate as a saved window</strong>, and <strong>Close duplicate tabs</strong>.</li>
+          <li><strong>Open saved window</strong>: reopen any closed or stashed window.</li>
+          <li><strong>Open sidebar</strong> and <strong>Open full page</strong>.</li>
+        </ul>
+        <p class="small muted">When a name is needed, a small window asks for it.</p>
+      </section>
+
+      <!-- Safety nets -->
+      <section id="safety">
+        <h2>Safety nets</h2>
+        <ul>
+          <li><strong>Version history</strong> (in a window's ⋯ menu): earlier tabs of a saved window, kept for 30 days on this computer. A version is kept at most every 15 minutes, and right away when many tabs close at once. <strong>Open</strong> it as an unsaved window, <strong>Restore</strong> a closed window to it, or <strong>Add missing</strong> tabs to an open one.</li>
+          <li><strong>Recently deleted</strong> (bottom of the list): saved windows you delete can be restored for 30 days.</li>
+          <li><strong>Backup</strong> (the <strong>⋯</strong> button next to ⚙): <em>Export backup</em> saves every saved window from every computer to a file. <em>Import backup</em> brings a file back under <em>Needs setup</em>, so nothing you have now is overwritten.</li>
+          <li>The toolbar button shows a green <strong>✓</strong> when the current window is being saved. Turn it off in Settings.</li>
+        </ul>
       </section>
 
       <!-- Saving and sync -->
@@ -239,6 +268,12 @@
             <tr><td><span data-shortcut="_execute_sidebar_action"><kbd>F2</kbd></span></td><td>Open or close the tab manager sidebar</td></tr>
             <tr><td><span data-shortcut="switch-next"><kbd>Alt</kbd>+<kbd>Q</kbd></span></td><td>Next window</td></tr>
             <tr><td><span data-shortcut="switch-previous"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span></td><td>Previous window</td></tr>
+            <tr><td><span data-shortcut="find-window"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd></span></td><td>Find a window: opens the sidebar with the search box ready</td></tr>
+            <tr><td><span data-shortcut="name-window"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd></span></td><td>Name or rename this window</td></tr>
+            <tr><td><span data-shortcut="stash-window"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></span></td><td>Stash this window</td></tr>
+            <tr><td><span data-shortcut="duplicate-window"></span></td><td>Duplicate this window (unsaved)</td></tr>
+            <tr><td><span data-shortcut="move-tab-new-window"></span></td><td>Move the selected tab(s) to a new window</td></tr>
+            <tr><td><span data-shortcut="open-manager-page"></span></td><td>Open the full-page manager</td></tr>
           </tbody>
         </table>
         <p class="small muted">Change them in Firefox: Add-ons and themes &rarr; ⚙ &rarr; Manage Extension Shortcuts.</p>
