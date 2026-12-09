@@ -76,6 +76,7 @@ globalThis.browser = {
             return { ...w, tabs: w.tabs.map(t => ({ ...t })) };
         },
         update: async (id, info) => { W.focused = info.focused ? id : W.focused; return { id }; },
+        remove: async id => { if (!W.windows.has(id)) throw new Error('no window'); closeWindow(id); },
         onCreated: ev(), onRemoved: ev(),
     },
     tabs: {
@@ -322,6 +323,53 @@ await test('opening saved tabs into a window at a position', async () => {
     await Mirror2.openBookmarks([bm.id], id, 0);
     assert.equal(W.windows.get(id).tabs.length, before + 1);
     assert.equal(W.windows.get(id).tabs[0].url, bm.url);
+});
+
+await test('stash saves the latest tabs, marks the folder stashed and closes the window', async () => {
+    const windowId = W.nextWindow++;
+    addWindow({ id: windowId, name: 'Project X', urls: ['https://x1.com/'] });
+    browser.windows.onCreated.fire({ id: windowId });
+    await Mirror2.onNamesUpdated([[windowId, 'Project X']]);
+    await sleep(DEBOUNCE);
+    addTab(windowId, 'https://x2.com/'); // Not synced yet when stash starts
+    await Mirror2.stash(windowId);
+    assert.equal(W.windows.has(windowId), false, 'window closed');
+    const folder = folderNamed('Project X');
+    assert.match(folder.title, /"stashed":true/);
+    assert.deepEqual(urlsIn(folder), ['https://x1.com/', 'https://x2.com/'], 'latest tabs saved');
+    assert.equal(Mirror2.parseFolderTitle(folder.title)[2], true);
+    await sleep(DEBOUNCE);
+    assert.deepEqual(urlsIn(folderNamed('Project X')), ['https://x1.com/', 'https://x2.com/'], 'closing did not empty the folder');
+});
+
+await test('unnamed and private windows are not stashed', async () => {
+    const id = (await browser.windows.create()).id;
+    await assert.rejects(Mirror2.stash(id), /Name the window/);
+    assert.equal(W.windows.has(id), true);
+    const privateId = W.nextWindow++;
+    addWindow({ id: privateId, incognito: true, name: 'Secret', urls: ['https://s.com/'] });
+    await assert.rejects(Mirror2.stash(privateId), /Private/);
+});
+
+await test('reopening a stashed window clears the stashed mark', async () => {
+    const folder = folderNamed('Project X');
+    const windowId = await Mirror2.reopen([folder.id]);
+    await sleep(DEBOUNCE);
+    assert.doesNotMatch(B.nodes.get(folder.id).title, /stashed/);
+    assert.deepEqual(W.windows.get(windowId).tabs.map(t => t.url), ['https://x1.com/', 'https://x2.com/']);
+    closeWindow(windowId);
+    await sleep(300);
+});
+
+await test('closed windows move between Closed and Stashed; other devices are refused', async () => {
+    const folder = folderNamed('Project X');
+    await Mirror2.setStashed(folder.id, true);
+    assert.match(B.nodes.get(folder.id).title, /"stashed":true/);
+    await Mirror2.setStashed(folder.id, false);
+    assert.doesNotMatch(B.nodes.get(folder.id).title, /stashed/);
+    assert.deepEqual(urlsIn(folder), ['https://x1.com/', 'https://x2.com/'], 'tabs untouched');
+    const laptopTrip = kids(kids(root().id).find(n => n.title === 'Laptop').id)[0];
+    await assert.rejects(Mirror2.setStashed(laptopTrip.id, true), /this device/);
 });
 
 console.log(`\n${passed} tests passed`);

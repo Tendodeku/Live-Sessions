@@ -253,8 +253,9 @@ const isMirrorable = window => !!window && !window.incognito && window.type === 
  * Write a window's current tabs into its folder.
  * @param {WindowId} windowId
  */
-async function syncWindow(windowId) {
-    if (closingWindows.has(windowId))
+async function syncWindow(windowId, force = false) {
+    const frozen = () => !force && closingWindows.has(windowId);
+    if (frozen())
         return;
     const window = await browser.windows.get(windowId, { populate: true }).catch(() => null);
     if (!isMirrorable(window))
@@ -264,9 +265,9 @@ async function syncWindow(windowId) {
         return;
     const lsid = await ensureLsid(windowId, name);
     const folder = await ensureWindowFolder(lsid, name);
-    if (closingWindows.has(windowId))
+    if (frozen())
         return; // Started closing while we were busy
-    await writeTabs(window.tabs, folder.id, windowId);
+    await writeTabs(window.tabs, folder.id, windowId, force);
 }
 
 /**
@@ -276,7 +277,21 @@ async function syncWindow(windowId) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function ensureLsid(windowId, name) {
+function ensureLsid(windowId, name) {
+    // One at a time per window, so two callers can't both make up a new lsid
+    const promise = (lsidLocks.get(windowId) ?? Promise.resolve()).catch(() => {}).then(() => ensureLsidNow(windowId, name));
+    lsidLocks.set(windowId, promise);
+    promise.finally(() => lsidLocks.get(windowId) === promise && lsidLocks.delete(windowId)).catch(() => {});
+    return promise;
+}
+/** @type {Map<WindowId, Promise<string>>} */ const lsidLocks = new Map();
+
+/**
+ * @param {WindowId} windowId
+ * @param {string} name
+ * @returns {Promise<string>}
+ */
+async function ensureLsidNow(windowId, name) {
     let lsid = await browser.sessions.getWindowValue(windowId, LSID_KEY);
     const isTaken = lsid && [...mirroredWindows].some(([id, info]) => id !== windowId && info.lsid === lsid);
     if (!lsid || isTaken) {
@@ -293,17 +308,18 @@ const newLsid = () => crypto.randomUUID().replaceAll('-', '').slice(0, 10);
 /**
  * @param {string} name
  * @param {string} lsid
+ * @param {{ stashed?: boolean }} [flags] - `stashed`: the window was put away with Stash (shown under "Stashed", not "Closed")
  * @returns {string}
  */
-export const folderTitle = (name, lsid) => `${name} ${JSON.stringify({ lsid })}`;
+export const folderTitle = (name, lsid, { stashed } = {}) => `${name} ${JSON.stringify(stashed ? { lsid, stashed: true } : { lsid })}`;
 
 /**
  * @param {string} title
- * @returns {[name: string, lsid: string?]}
+ * @returns {[name: string, lsid: string?, stashed: boolean]}
  */
 export function parseFolderTitle(title) {
     const [name, parsed] = StashProp.parseTitleJSON(title);
-    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null];
+    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null, parsed?.stashed === true];
 }
 
 /**
@@ -341,7 +357,8 @@ async function findWindowFolder(lsid) {
  * @param {BNodeId} folderId
  * @param {WindowId} windowId
  */
-async function writeTabs(tabs, folderId, windowId) {
+async function writeTabs(tabs, folderId, windowId, force = false) {
+    const frozen = () => !force && closingWindows.has(windowId);
     tabs = tabs.filter(tab => !SKIPPED_URLS.has(deplaceholderize(tab.url)));
     await StashProp.Tab.prepare(tabs);
     const wanted = tabs.map(tab => {
@@ -356,7 +373,7 @@ async function writeTabs(tabs, folderId, windowId) {
     const current = await browser.bookmarks.getChildren(folderId);
     let position = 0;
     for (const { url, title } of wanted) {
-        if (closingWindows.has(windowId))
+        if (frozen())
             return;
         const key = normalizeUrl(url);
         const node = current[position];
@@ -385,7 +402,7 @@ async function writeTabs(tabs, folderId, windowId) {
         }
     }
 
-    if (closingWindows.has(windowId))
+    if (frozen())
         return;
     for (const node of current.slice(position)) {
         if (node.parentId !== folderId)
@@ -547,6 +564,63 @@ export async function reopen(folderIds) {
     console.info(`Mirror: reopened "${name}" from ${folders.length} folder(s) as window ${windowId}`);
     return windowId;
 }
+
+// ─── Stashing ───────────────────────────────────────────────────────────────
+
+/**
+ * Stash a window: save its tabs one last time, mark its folder as stashed, then close it.
+ * The window then shows under "Stashed" in the manager; reopening it clears the mark (the next sync rewrites the title).
+ * @param {WindowId} windowId
+ */
+export async function stash(windowId) {
+    const window = await browser.windows.get(windowId).catch(() => null);
+    if (!isMirrorable(window))
+        throw new Error('Private windows can’t be stashed');
+    const name = await Name.load(windowId);
+    if (!name)
+        throw new Error('Name the window before stashing it');
+
+    closingWindows.add(windowId); // Other syncs of this window now stop; wait for any that already started
+    cancel(windowId);
+    while (running.has(windowId))
+        await running.get(windowId);
+    try {
+        await syncWindow(windowId, true); // Make sure the folder has the latest tabs
+        const lsid = await ensureLsid(windowId, name);
+        const folder = await findWindowFolder(lsid);
+        if (!folder)
+            throw new Error('Could not find the window’s saved folder');
+        await browser.bookmarks.update(folder.id, { title: folderTitle(name, lsid, { stashed: true }) });
+        // Closing the last window would quit Firefox
+        const normalWindows = await browser.windows.getAll({ windowTypes: ['normal'] });
+        if (normalWindows.length <= 1)
+            await browser.windows.create({});
+        await browser.windows.remove(windowId);
+        console.info(`Mirror: stashed window ${windowId} into folder ${folder.id}`);
+    } catch (e) {
+        closingWindows.delete(windowId);
+        schedule(windowId, 0); // The next sync also clears the stashed mark from the title
+        throw e;
+    }
+}
+
+/**
+ * Move a closed window of this device between "Closed" and "Stashed".
+ * @param {BNodeId} folderId
+ * @param {boolean} stashed
+ */
+export async function setStashed(folderId, stashed) {
+    const [folder, deviceFolderId] = await Promise.all([getNode(folderId), getDeviceFolderId()]);
+    if (folder?.type !== 'folder' || folder.parentId !== deviceFolderId)
+        throw new Error('Only this device’s saved windows can be changed');
+    const [name, lsid] = parseFolderTitle(folder.title);
+    if (!lsid)
+        return;
+    if ([...mirroredWindows.values()].some(info => info.lsid === lsid))
+        return; // The window is open; it is neither closed nor stashed
+    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { stashed }) });
+}
+
 
 /**
  * Open bookmarks as tabs in a window, restoring annotated tab properties (pinned, container, group...).

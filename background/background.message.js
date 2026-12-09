@@ -115,8 +115,7 @@ const INTERNAL = {
                 return Stash.Main.unstashNode(request.folderId, request.remove);
         }
         if (request.action === 'stash')
-            // Can assume Stash module loaded
-            return Stash.Main.stashWindow(request.windowId, request.name, request.remove);
+            return stashWindow(request);
         return Action.execute(request);
     },
 
@@ -202,6 +201,30 @@ const INTERNAL = {
     /** Open the manager as a full page. */
     openManager: () => Action.openManager(),
 
+    /** @param {{ windowId: WindowId }} request */
+    mirrorStash: ({ windowId }) => Mirror.stash(windowId),
+
+    /** @param {{ folderId: BNodeId, stashed: boolean }} request */
+    mirrorSetStashed: ({ folderId, stashed }) => Mirror.setStashed(folderId, stashed),
+
+    /**
+     * Create a window from the manager, optionally named, optionally taking tabs and saved tabs with it.
+     * @param {{ name?: string, incognito?: boolean, tabIds?: number[], bookmarkIds?: BNodeId[] }} request
+     * @returns {Promise<WindowId>}
+     */
+    async managerNewWindow({ name, incognito = false, tabIds = [], bookmarkIds = [] }) {
+        const window = await Action.createWindow({ name, incognito });
+        const blankTabId = window.tabs?.[0]?.id;
+        let moved = 0;
+        if (tabIds.length)
+            moved += (await browser.tabs.move(tabIds, { windowId: window.id, index: -1 }).catch(() => [])).length ?? 0;
+        if (bookmarkIds.length)
+            moved += (await Mirror.openBookmarks(bookmarkIds, window.id)).length;
+        if (moved && blankTabId)
+            await browser.tabs.remove(blankTabId).catch(() => {});
+        return window.id;
+    },
+
 }
 
 /**
@@ -258,4 +281,24 @@ const EXTERNAL = {
         return true;
     },
 
+}
+
+/**
+ * Stash from the toolbar panel. A named (or newly named) window is stashed the Live Sessions way: closed and kept under
+ * "Stashed" in the manager. Otherwise fall back to Winger's stash folder, if enabled.
+ * @param {ActionRequest} request
+ */
+async function stashWindow({ windowId, name, remove }) {
+    const window = await browser.windows.get(windowId).catch(() => null);
+    if (window && !window.incognito && remove !== false) {
+        let givenName = await Name.load(windowId);
+        if (!givenName && name) {
+            givenName = name;
+            await Name.save(windowId, name);
+            completeUpdate([[windowId, name]], 'user');
+        }
+        if (givenName)
+            return Mirror.stash(windowId);
+    }
+    return Stash.Main?.stashWindow(windowId, name, remove);
 }
