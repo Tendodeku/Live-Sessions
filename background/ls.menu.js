@@ -34,6 +34,7 @@ export function init() {
     create({ id: 'ls-dup', contexts: TAB_CONTEXTS, title: '&Duplicate this window' });
     create({ id: 'ls-dupNamed', contexts: TAB_CONTEXTS, title: 'Duplicate as a &saved window…' });
     create({ id: 'ls-dedupe', contexts: TAB_CONTEXTS, title: 'Close d&uplicate tabs' });
+    create({ id: 'ls-merge', contexts: TAB_CONTEXTS, title: 'Mer&ge this window into' });
     create({ id: 'ls-sep2', contexts: CONTEXTS, type: 'separator' });
 
     create({ id: 'ls-open', contexts: CONTEXTS, title: '&Open saved window' });
@@ -42,7 +43,7 @@ export function init() {
     create({ id: 'ls-page', contexts: CONTEXTS, title: 'Open &full page' });
 
     // Placeholders so the submenus exist (and don't resize) before their first population
-    for (const parentId of ['ls-move', 'ls-link', 'ls-open'])
+    for (const parentId of ['ls-move', 'ls-link', 'ls-open', 'ls-merge'])
         addDynamic({ parentId, id: `${parentId}:-`, title: '…', enabled: false });
 }
 
@@ -102,6 +103,18 @@ export async function handleShow(info, tab) {
         if (verb === 'move' && others.length)
             addDynamic({ parentId, id: `${parentId}:hint`, title: 'Tip: hold Shift to go with the tab', enabled: false });
     }
+
+    // Merge this window into another (open, or saved on this computer)
+    for (const { id, title, isPrivate } of others)
+        addDynamic({ parentId: 'ls-merge', id: `ls-merge:w:${id}`, title, ...(isPrivate ? { icons: PRIVATE_ICON } : {}) });
+    if (!incognito && saved.length) {
+        if (others.length)
+            addDynamic({ parentId: 'ls-merge', id: 'ls-merge:sep', type: 'separator' });
+        for (const { folder, name } of saved)
+            addDynamic({ parentId: 'ls-merge', id: `ls-merge:f:${folder.id}`, title: `${name} (saved, closed)` });
+    }
+    if (!others.length && (incognito || !saved.length))
+        addDynamic({ parentId: 'ls-merge', id: 'ls-merge:none', title: 'No other windows', enabled: false });
 
     // Open saved window
     if (saved.length) {
@@ -214,6 +227,11 @@ export async function handleClick(info, tab) {
                 Mirror.reopen([target]);
             else if (kind === 'all')
                 browser.sidebarAction.open().catch(() => {});
+            return true;
+        case 'ls-merge':
+            if (kind === 'w' || kind === 'f')
+                Mirror.mergeWindows([{ windowId }], kind === 'w' ? { windowId: +target } : { folderId: target })
+                    .catch(e => console.warn('Menu: cannot merge', e));
             return true;
         case 'ls-move':
         case 'ls-link':

@@ -17,8 +17,6 @@
       <fieldset>
         <legend>Send and bring</legend>
         <div class="group">
-          <label><input class="setting" type="checkbox" name="show_popup_send_btn"> <span>Show send buttons in pop-up panel</span></label>
-          <label><input class="setting" type="checkbox" name="show_popup_bring_btn"> <span>Show bring buttons in pop-up panel</span></label>
         </div>
         <p>When sending or bringing tabs...</p>
         <div class="group">
@@ -76,40 +74,6 @@
         <label><input class="setting" type="checkbox" name="minimize_kick_window"> <span>Minimize window opened with <samp>/kick</samp> command</span></label>
       </fieldset>
 
-      <fieldset>
-        <legend>Stashing</legend>
-        <label><input class="setting" type="checkbox" name="enable_stash"> <span>Enable stashing
-          <br><small>Requires permission to read and modify bookmarks. Disabling restarts Live Sessions</small>
-        </span></label>
-        <div class="indent">
-          <label><input class="setting" type="checkbox" data-enabled-by="enable_stash" name="show_popup_stash_btn"> <span>Show stash buttons in pop-up panel</span></label>
-        <label><input class="setting" type="checkbox" data-enabled-by="enable_stash" name="show_popup_stashed_items"> <span>Show "stashed windows" in pop-up panel
-          <br><small>Toggleable with <samp>/viewstash</samp> command</small>
-        </span></label>
-          <label><input class="setting" type="checkbox" data-enabled-by="enable_stash" name="stash_nameless_with_title"> <span>Stash a nameless window with its window title as its name
-            <br><small>If turned off, nameless windows are stashed as nameless folders</small>
-          </span></label>
-          <label><input class="setting" type="checkbox" data-enabled-by="enable_stash" name="unstash_auto_name"> <span>Auto-name recreated window when unstashed
-            <br><small>If turned off, unstashed windows are not named</small>
-          </span></label>
-          <label><input class="setting" type="checkbox" data-enabled-by="enable_stash" name="unstash_copy_outside_home"> <span>Bookmarks and folders outside the stash home always unstash-copy
-            <br><small>Preserves items not in the stash home when unstashed, without needing the <kbd>Shift</kbd> modifier</small>
-          </span></label>
-          <div class="group">
-            <label class="flex">
-              <span>Stash home:</span>
-              <select class="setting" data-enabled-by="enable_stash" name="stash_home_root_id">
-                <option value="toolbar_____">Bookmarks Toolbar</option>
-                <option value="menu________">Bookmarks Menu</option>
-                <option value="unfiled_____">Other Bookmarks</option>
-              </select> /
-              <input type="text" class="setting" data-enabled-by="enable_stash" name="stash_home_folder_title" id="stash_home_folder_title" aria-label="Folder name (optional)" placeholder="Folder name (optional)">
-            </label>
-            <label for="stash_home_folder_title"><small>If folder name is specified, stash home is the subfolder with this name in the selected root folder. If blank, stash home is the selected root folder</small></label>
-          </div>
-        </div>
-        <small>Learn more about <a class="help" href="#stash">stashing</a></small>
-      </fieldset>
 
       <fieldset>
         <legend>Live mirroring</legend>
@@ -128,7 +92,6 @@
           <label><input class="setting" type="radio" name="theme" value="light"> <span>Light</span></label>
           <label><input class="setting" type="radio" name="theme" value="dark"> <span>Dark</span></label>
         </div>
-        <label><input class="setting" type="checkbox" name="compact_popup"> <span>Compact pop-up panel</span></label>
         <label><input class="setting" type="checkbox" name="open_help_on_update"> <span>Open Help page after every Live Sessions update
           <br><small>Excluding patch updates</small>
         </span></label>

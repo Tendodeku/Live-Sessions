@@ -57,7 +57,7 @@
           </li>
           <li>
             <h3>Name a window</h3>
-            <p>Press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span> to open the panel, click the current window's name at the top, type a name like <samp>School</samp> and press <kbd>Enter</kbd>.</p>
+            <p>Press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span> to open the panel, click the name box at the top, type a name like <samp>School</samp> and press <kbd>Enter</kbd>.</p>
           </li>
           <li>
             <h3>That's it, it's saved</h3>
@@ -73,7 +73,7 @@
       <!-- Tab manager -->
       <section id="manager">
         <h2>The tab manager</h2>
-        <p>One list of every window and its tabs. Open it with <span data-shortcut="_execute_sidebar_action"><kbd>F2</kbd></span>, the <strong>☰</strong> button at the bottom of the panel, or <strong>Full page</strong> inside the sidebar.</p>
+        <p>One list of every window and its tabs. Open it with <span data-shortcut="_execute_sidebar_action"><kbd>F2</kbd></span>, the <strong>◧</strong> button at the top of the panel, or <strong>Full page</strong> inside the sidebar.</p>
 
         <div class="cards">
           <article class="card">
@@ -116,7 +116,8 @@
             </ul>
           </article>
         </div>
-        <p class="note"><strong>Stash</strong> saves a window one last time, closes it and lists it under <em>Stashed</em>. An unnamed window is named first. Stash also works from the panel's stash button.</p>
+        <p class="note"><strong>Stash</strong> saves a window one last time, closes it and lists it under <em>Stashed</em>. An unnamed window is named first. <strong>Closed</strong> windows are ones you closed the normal way. Both are saved and reopen the same way; Stashed is just a separate shelf for things you put away on purpose, so <em>Closed windows</em> stays a short list of recent work. Move a window between the two from its ⋯ menu.</p>
+        <p class="note"><strong>Merge windows into this one…</strong> (⋯ menu) or <strong>Merge this window into</strong> (right-click) moves tabs from other windows, open or saved, into one. Tabs it already has are skipped. The merged windows close and go to <em>Recently deleted</em>, so a merge can be undone.</p>
         <p class="note">Tabs saved by another computer are shown as <em>read-only</em>. You can open or copy them here, but only that computer changes its own copy. This way two computers never overwrite each other.</p>
       </section>
 
@@ -192,60 +193,35 @@
 
       <!-- Panel -->
       <section id="panel">
-        <h2>The quick panel</h2>
-        <p>Click the Live Sessions toolbar button or press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span>. The panel is the fast way to switch windows and move tabs. The top row is the current window, then the search box, then your other windows, most recently used first. Minimized windows are grouped at the end.</p>
+        <h2>The toolbar panel</h2>
+        <p>Click the Live Sessions toolbar button or press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span>.</p>
         <p class="small muted">Don't see the button? Click the 🧩 Extensions button, find Live Sessions, and choose <em>Pin to Toolbar</em>.</p>
-
-        <div id="basic" class="cards">
+        <div class="cards">
           <article class="card">
-            <h3>Switch</h3>
-            <p>Click a window, or press <kbd>Enter</kbd> on it.</p>
+            <h3>This window</h3>
+            <p>Type a name and press <kbd>Enter</kbd> to keep the window saved (a green <strong>✓ Saved</strong> shows it is). Clear the name to stop saving it. <strong>Stash</strong>, <strong>Duplicate</strong> and <strong>Close duplicates</strong> are right below.</p>
           </article>
           <article class="card">
-            <h3>Send</h3>
-            <p>The send button (or <kbd class="js-cmdOnMac">Ctrl</kbd>+click) moves the selected tabs to that window and keeps you where you are.</p>
+            <h3>Other windows</h3>
+            <p>Open windows first (most recent first), then saved windows on this computer, then windows only on other computers. Click one to switch to it or reopen it.</p>
           </article>
           <article class="card">
-            <h3>Bring</h3>
-            <p>The bring button (or <kbd>Shift</kbd>+click) switches to that window and takes the selected tabs with you.</p>
+            <h3>Move tabs</h3>
+            <p>Hover a window: <strong>Move tab here</strong> moves the selected tab(s) to an open window, <strong>Save tab here</strong> puts them into a closed one. <kbd>Shift</kbd>+click a window to take the tab along and go there.</p>
           </article>
         </div>
-
-        <h3 id="omnibox">Search box</h3>
-        <ul>
-          <li>Type part of a name or title to filter windows, then press <kbd>Enter</kbd> to switch to the first match.</li>
-          <li>Type a new name and press <kbd>Enter</kbd> to open a new window with that name.</li>
-          <li>Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move through the list.</li>
-        </ul>
-
-        <h3 id="slash">Slash commands</h3>
-        <p>Type these in the search box and press <kbd>Enter</kbd>. Short forms work too.</p>
-        <table class="commands">
-          <tbody>
-            <tr><td><code>/help</code></td><td>Open this page.</td></tr>
-            <tr><td><code>/settings</code></td><td>Open Settings.</td></tr>
-            <tr><td><code>/edit</code></td><td>Turn rename mode on or off.</td></tr>
-            <tr><td><code>/name School</code></td><td>Name the current window. Leave the name empty to remove it.</td></tr>
-            <tr><td><code>/new Homework</code></td><td>Open a new window, named if you add a name.</td></tr>
-            <tr><td><code>/pop News</code></td><td>Move the selected tabs into a new window and go there.</td></tr>
-            <tr><td><code>/kick Later</code></td><td>Move the selected tabs into a new window and stay here.</td></tr>
-            <tr><td><code>/extractname <i>regex</i></code></td><td>Name the window from part of its title (<code>/extractallnames</code> does all windows).</td></tr>
-          </tbody>
-        </table>
-        <p class="small muted">Add <code>private</code> or <code>normal</code> to choose the window type, e.g. <code>/newprivate</code>, <code>/popnormal</code>.</p>
+        <p>The search box finds windows by name or by the tabs inside. Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> and <kbd>Enter</kbd> (<kbd>Shift</kbd>+<kbd>Enter</kbd> takes the tab along, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> moves it without going).</p>
+        <p>Dots: <strong style="color:#2fb344">●</strong> saved and open, ● open but not saved, ○ closed, dashed ○ stashed.</p>
 
         <h3 id="switch-shortcuts">Quick switch</h3>
         <p><span data-shortcut="switch-next"><kbd>Alt</kbd>+<kbd>Q</kbd></span> and <span data-shortcut="switch-previous"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span> switch to the next and previous window without opening the panel. Named windows come first, in alphabetical order.</p>
-
-        <h3 id="menu">Send to Window menu</h3>
-        <p>Right-click a tab, or a link on a page, and choose <strong>Send to Window</strong> to send it to another window. <kbd>Shift</kbd>+click goes there too.</p>
       </section>
 
       <!-- Names -->
       <section id="name">
         <h2>Window names</h2>
         <ul>
-          <li>Rename in the panel: click the current window's name, or type <code>/edit</code>. Press <kbd>Enter</kbd> to save. Or double-click a name in the tab manager.</li>
+          <li>Rename in the panel's name box and press <kbd>Enter</kbd>, with <span data-shortcut="name-window"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd></span>, or double-click a name in the tab manager.</li>
           <li>Names must be unique (a duplicate gets a number, like <samp>Work 2</samp>) and can't start with <kbd>/</kbd>.</li>
           <li>Names can show in the <strong>window title</strong> (so you see them in <kbd>Alt</kbd>+<kbd>Tab</kbd>) and as a <strong>badge</strong> on the toolbar button. Turn these on in <button type="button" class="settingsBtn">Settings</button>.</li>
         </ul>
@@ -284,7 +260,7 @@
         <h2>More</h2>
         <details id="private">
           <summary>Private windows</summary>
-          <p>Allow Live Sessions in private windows (Add-ons and themes &rarr; Live Sessions &rarr; <em>Run in Private Windows</em>) to list and name them. Private windows are <strong>never saved</strong> to bookmarks. Tabs can't move between private and normal windows directly; the panel's send/bring closes them in one and reopens them in the other.</p>
+          <p>Allow Live Sessions in private windows (Add-ons and themes &rarr; Live Sessions &rarr; <em>Run in Private Windows</em>) to list and name them. Private windows are <strong>never saved</strong> to bookmarks. Tabs can't move between private and normal windows directly; moving one closes it in one and reopens it in the other.</p>
         </details>
         <details id="reopened">
           <summary>Reopened tabs</summary>

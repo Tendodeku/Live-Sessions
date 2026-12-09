@@ -97,7 +97,20 @@ globalThis.browser = {
             }
         },
         update: async (id, info) => ({ id, ...info }),
-        query: async ({ windowId }) => (W.windows.get(windowId)?.tabs ?? []).map(t => ({ ...t })),
+        query: async ({ windowId, pinned }) => (W.windows.get(windowId)?.tabs ?? []).filter(t => pinned === undefined || t.pinned === pinned).map(t => ({ ...t })),
+        move: async (ids, { windowId, index }) => {
+            const moved = [];
+            for (const id of [].concat(ids)) for (const w of W.windows.values()) {
+                const i = w.tabs.findIndex(t => t.id === id);
+                if (i === -1) continue;
+                const [tab] = w.tabs.splice(i, 1); reidx(w);
+                const to = W.windows.get(windowId); tab.windowId = windowId;
+                to.tabs.splice(index >= 0 ? index : to.tabs.length, 0, tab); reidx(to);
+                moved.push({ ...tab });
+                break;
+            }
+            return moved;
+        },
         get: async id => { for (const w of W.windows.values()) { const t = w.tabs.find(t => t.id === id); if (t) return { ...t }; } throw new Error('no tab'); },
     },
     sessions: {
@@ -580,6 +593,40 @@ await test('right-click menu lists windows and saved windows, and moves a tab in
     assert.equal(await LsMenu.handleClick({ menuItemId: 'other', modifiers: [] }, tab), false, 'leaves other menus alone');
     await LsMenu.finishPrompt({ action: 'name', windowId: 301 }, 'Trip');
     assert.equal(W.values.get(301).givenName, 'Trip 2', 'names stay unique among open windows');
+});
+
+await test('windows merge: open into open, saved into open, saved into saved', async () => {
+    // Open unnamed window into an open window: new tabs move, tabs it already has are dropped, the window closes
+    addWindow({ id: 400, name: 'Target', urls: ['https://t1.example/'] });
+    addWindow({ id: 401, urls: ['https://t1.example/', 'https://s1.example/', 'about:newtab'] });
+    const r1 = await Mirror2.mergeWindows([{ windowId: 401 }], { windowId: 400 });
+    assert.deepEqual(r1, { added: 1, merged: 1 });
+    assert.deepEqual(W.windows.get(400).tabs.map(t => t.url), ['https://t1.example/', 'https://s1.example/']);
+    assert.equal(W.windows.has(401), false, 'source window closed');
+    // A closed saved window into the open window: its tabs open there, and it goes to Recently deleted
+    const a = await bookmarks.create({ parentId: device().id, title: 'Merge A {"lsid":"mergeA0001"}' });
+    await bookmarks.create({ parentId: a.id, title: 'S1', url: 'https://s1.example/' });
+    await bookmarks.create({ parentId: a.id, title: 'A2', url: 'https://a2.example/' });
+    const r2 = await Mirror2.mergeWindows([{ folderId: a.id }], { windowId: 400 });
+    assert.equal(r2.added, 1);
+    assert.ok(W.windows.get(400).tabs.some(t => t.url === 'https://a2.example/'));
+    assert.equal(B.nodes.has(a.id), false);
+    assert.ok((await History.getTrash()).some(e => e.name === 'Merge A'), 'recoverable');
+    // Saved into saved; another device's copy is only copied from
+    const b = await bookmarks.create({ parentId: device().id, title: 'Merge B {"lsid":"mergeB0001"}' });
+    await bookmarks.create({ parentId: b.id, title: 'B1', url: 'https://b1.example/' });
+    const c = await bookmarks.create({ parentId: device().id, title: 'Merge C {"lsid":"mergeC0001"}' });
+    await bookmarks.create({ parentId: c.id, title: 'B1', url: 'https://b1.example/' });
+    await bookmarks.create({ parentId: c.id, title: 'C2', url: 'https://c2.example/' });
+    const laptop = kids(root().id).find(n => n.title === 'Laptop');
+    const remote = await bookmarks.create({ parentId: laptop.id, title: 'Far {"lsid":"far0000001"}' });
+    await bookmarks.create({ parentId: remote.id, title: 'F', url: 'https://far.example/' });
+    const r3 = await Mirror2.mergeWindows([{ folderId: c.id }, { folderId: remote.id }], { folderId: b.id });
+    assert.deepEqual(r3, { added: 2, merged: 2 });
+    assert.deepEqual(urlsIn(B.nodes.get(b.id)), ['https://b1.example/', 'https://c2.example/', 'https://far.example/']);
+    assert.equal(B.nodes.has(c.id), false);
+    assert.ok(B.nodes.has(remote.id), "other device's folder untouched");
+    await assert.rejects(Mirror2.mergeWindows([{ windowId: 400 }], { folderId: remote.id }), /saved windows/);
 });
 
 await test('the Live Sessions folder is found wherever it is moved', async () => {

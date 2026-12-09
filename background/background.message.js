@@ -248,6 +248,17 @@ const INTERNAL = {
     /** @param {{ windowId?: WindowId, folderId?: BNodeId }} request */
     mirrorRemoveDuplicates: ({ windowId, folderId }) => Mirror.removeDuplicates({ windowId, folderId }),
 
+    // Toolbar panel (see /popup/panel.js)
+
+    /** @param {{ windowId: WindowId, name: string }} request */
+    panelSetName: ({ windowId, name }) => LsMenu.setName(windowId, Name.validify(name ?? '')),
+
+    /** @param {{ folderId: BNodeId, tabIds: number[] }} request */
+    panelSaveToFolder: ({ folderId, tabIds }) => Mirror.saveToFolder(folderId, { tabIds }),
+
+    /** @param {{ sources: import('./mirror.js').WindowRef[], target: import('./mirror.js').WindowRef }} request */
+    mirrorMergeWindows: ({ sources, target }) => Mirror.mergeWindows(sources, target),
+
     backupExport: () => Mirror.exportBackup(),
 
     /** @param {{ backup: Object }} request */

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- Visual test of manager/manager.html with a fake `browser` API. Serve the repo over http and open
-     /tests/manager.harness.html (sidebar look) or /tests/manager.harness.html#page (full page). Not shipped. -->
+     /tests/manager.harness.html (sidebar look), /tests/manager.harness.html#page (full page),
+     or /tests/manager.harness.html?panel (toolbar panel, popup/panel.html). Not shipped. -->
 <html>
   <head>
     <meta charset="utf-8">
@@ -63,6 +64,7 @@
           ...tabsEv,
           create: async ({ windowId }) => { W.find(w => w.id === windowId).tabs.push(tab(windowId, 'about:newtab', 'New Tab')); fixIdx(); changed(); },
           update: async (id, info) => { const [w] = findTab(id); if (info.active) w.tabs.forEach(t => t.active = t.id === id); changed(); },
+          query: async ({ windowId, highlighted }) => W.find(w => w.id === windowId).tabs.filter(t => !highlighted || t.active).map(t => ({ ...t })),
           remove: async ids => { for (const id of [].concat(ids)) { const [w, i] = findTab(id); w?.tabs.splice(i, 1); } fixIdx(); changed(); },
           move: async (ids, { windowId, index }) => {
             const target = W.find(w => w.id === windowId);
@@ -144,11 +146,15 @@
                 W.push({ id, incognito: false, type: 'normal', name: msg.name, lsid: msg.name ? `copy${id}` : null, tabs: src.map(([u, t]) => tab(id, u, t)) });
                 fixIdx(); changed(); return id;
               }
+              case 'panelSetName': { const w = W.find(w => w.id === msg.windowId); w.name = msg.name; w.lsid = msg.name ? (w.lsid ?? `p${w.id}`) : null; changed(); return; }
+              case 'panelSaveToFolder': return msg.tabIds.length;
+              case 'mirrorRemoveDuplicates': return 0;
+              case 'action': log(`${msg.action} tab to window ${msg.windowId}`); return;
               case 'managerNewWindow': {
                 const id = Math.max(...W.map(w => w.id)) + 1;
                 W.push({ id, incognito: !!msg.incognito, type: 'normal', name: msg.name, lsid: msg.name ? `new${id}` : null, tabs: [tab(id, 'about:newtab', 'New Tab', { active: true })] });
                 fixIdx();
-                if (msg.tabIds.length) await browser.tabs.move(msg.tabIds, { windowId: id, index: -1 });
+                if (msg.tabIds?.length) await browser.tabs.move(msg.tabIds, { windowId: id, index: -1 });
                 changed(); return id;
               }
             }
@@ -160,16 +166,22 @@
       };
     </script>
     <link rel="stylesheet" href="../base.css">
-    <link rel="stylesheet" href="manager.css">
+    <script>
+      const IS_PANEL = location.search.includes('panel');
+      if (IS_PANEL) { document.querySelector('base').href = '../popup/'; Object.assign(window, { close: () => log('panel closed') }); }
+      document.write(`<link rel="stylesheet" href="${IS_PANEL ? 'panel.css' : 'manager.css'}">`);
+      if (IS_PANEL) browser.windows.getCurrent = async () => ({ id: 1 });
+    </script>
   </head>
   <body>
     <script type="module">
       // Use the real page's markup, then start the real script
-      const doc = new DOMParser().parseFromString(await (await fetch('manager.html', { cache: 'no-store' })).text(), 'text/html');
+      const page = IS_PANEL ? 'panel' : 'manager';
+      const doc = new DOMParser().parseFromString(await (await fetch(`${page}.html`, { cache: 'no-store' })).text(), 'text/html');
       doc.querySelectorAll('script').forEach($s => $s.remove());
       document.body.innerHTML = doc.body.innerHTML;
       await import('../theme.js');
-      await import(`./manager.js?${Date.now()}`);
+      await import(`./${page}.js?${Date.now()}`);
     </script>
   </body>
 </html>

@@ -183,7 +183,7 @@ const StaticText = {
         for (const { description, shortcut, defaultShortcut } of Object.values(await Shortcut.getDict())) {
             const $shortcut = $template.cloneNode(true);
             $shortcut.querySelector('.shortcut-description').textContent = description;
-            $shortcut.querySelector('.shortcut-key').replaceChildren(Shortcut.formatHTML(shortcut));
+            $shortcut.querySelector('.shortcut-key').replaceChildren(shortcut ? Shortcut.formatHTML(shortcut) : 'not set');
             if (defaultShortcut) {
                 $shortcut.querySelector('.shortcut-default-text').hidden = false;
                 $shortcut.querySelector('.shortcut-default').replaceChildren(Shortcut.formatHTML(defaultShortcut));
@@ -218,7 +218,7 @@ async function init() {
         Setting.load(SETTINGS[$field.name], $field);
         enablerMap.addTarget($field);
     }
-    if ($form.enable_stash.checked && !await Stash_hasPermission())
+    if ($form.enable_stash?.checked && !await Stash_hasPermission()) // Winger's stash settings are no longer shown
         await StashSection.onNoPermission();
     StaticText.insertShortcuts();
     StaticText.checkPrivateAccess();
@@ -231,7 +231,7 @@ async function init() {
  * @param {string[]} permissionsObject.permissions
 */
 function onPermissionRemoved({ permissions }) {
-    if (permissions.includes('bookmarks'))
+    if (permissions.includes('bookmarks') && $form.enable_stash)
         StashSection.onNoPermission();
         // Bug: If permission removed while option page is not loaded and therefore this listener is not running, this will not execute
 }

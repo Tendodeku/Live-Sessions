@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="../base.css">
+    <link rel="stylesheet" href="panel.css">
+  </head>
+  <body>
+    <header class="top">
+      <img src="../icons/live-sessions.svg" width="20" height="20" alt="">
+      <span class="brand">Live Sessions</span>
+      <span class="spacer"></span>
+      <button type="button" class="icon" id="openSidebar" title="Open the sidebar" aria-label="Open the sidebar">◧</button>
+      <button type="button" class="icon" id="openPage" title="Open the full page" aria-label="Open the full page">⤢</button>
+      <button type="button" class="icon" id="settings" title="Settings" aria-label="Settings">⚙</button>
+    </header>
+
+    <section class="card" id="current" aria-label="This window">
+      <div class="cardTop">
+        <span class="dot" id="currentDot"></span>
+        <input id="name" type="text" autocomplete="off" spellcheck="false" placeholder="Name this window to keep it saved" aria-label="Window name">
+      </div>
+      <div class="status" id="currentStatus"></div>
+      <div class="actions">
+        <button type="button" id="stash" title="Close this window and keep it under Stashed">Stash</button>
+        <button type="button" id="duplicate" title="Open the same tabs in a new, unsaved window">Duplicate</button>
+        <button type="button" id="tidy" title="Close tabs that are open twice">Close duplicates</button>
+      </div>
+    </section>
+
+    <div class="searchWrap">
+      <input id="search" type="search" autocomplete="off" placeholder="Find a window or tab" aria-label="Find a window or tab">
+    </div>
+
+    <main id="list" role="listbox" aria-label="Windows"></main>
+
+    <footer>
+      <button type="button" id="newWindow">+ Window</button>
+      <button type="button" id="newPrivate" hidden>+ Private</button>
+      <span class="spacer"></span>
+      <span class="hint" id="hint" title="Shift-click a window: move the tab there and go with it">Shift-click: take tab along</span>
+      <button type="button" class="icon" id="help" title="Help" aria-label="Help">?</button>
+    </footer>
+
+    <div id="toast" role="status" hidden></div>
+
+    <script src="../theme.js" type="module"></script>
+    <script src="panel.js" type="module"></script>
+  </body>
+</html>

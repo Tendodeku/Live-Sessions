@@ -26,7 +26,7 @@
       "48": "icons/live-sessions.svg",
       "96": "icons/live-sessions.svg"
     },
-    "default_popup": "popup/popup.html",
+    "default_popup": "popup/panel.html",
     "browser_style": true
   },
   "sidebar_action": {
@@ -41,7 +41,7 @@
   },
   "commands": {
     "_execute_browser_action": {
-      "description": "Open the pop-up panel",
+      "description": "Open the Live Sessions panel",
       "suggested_key": {
         "default": "F1"
       }

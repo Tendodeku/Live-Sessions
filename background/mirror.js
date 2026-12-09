@@ -934,6 +934,135 @@ export async function saveToFolder(folderId, { tabIds = [], links = [] }) {
     return saved;
 }
 
+// ─── Merging windows ────────────────────────────────────────────────────────
+
+/**
+ * @typedef WindowRef
+ * @property {WindowId} [windowId] - An open window
+ * @property {BNodeId} [folderId] - A saved window's folder (closed, stashed, imported, or another device's)
+ */
+
+/**
+ * Merge windows into one. Tabs the target already has are skipped. Each source then goes away: an open source window
+ * closes, and a source saved on this device moves to Recently deleted (so a merge can be undone). Other devices' folders
+ * are only copied from, never changed.
+ * @param {WindowRef[]} sources
+ * @param {WindowRef} target
+ * @returns {Promise<{ added: number, merged: number }>}
+ */
+export async function mergeWindows(sources, target) {
+    const [{ rootId }, deviceFolderId] = await Promise.all([getFolderIds(), getDeviceFolderId()]);
+    const targetWindow = target.windowId && await browser.windows.get(target.windowId).catch(() => null);
+    const targetFolder = !targetWindow && target.folderId && await getNode(target.folderId);
+    if (!targetWindow && !(targetFolder?.parentId === deviceFolderId))
+        throw new Error('Merge into an open window or one of this computer’s saved windows');
+    if (targetFolder && await windowIdOfLsid(parseFolderTitle(targetFolder.title)[1]))
+        throw new Error('That saved window is open; merge into the open window instead');
+
+    let added = 0, merged = 0;
+    for (const source of sources) {
+        if (source.windowId && source.windowId === target.windowId || source.folderId && source.folderId === target.folderId)
+            continue;
+        if (source.windowId) {
+            const window = await browser.windows.get(source.windowId, { populate: true }).catch(() => null);
+            if (!window)
+                continue;
+            if (targetFolder && window.incognito)
+                throw new Error('Private windows can’t be merged into a saved window');
+            const folder = await freezeForClosing(window);
+            added += targetWindow
+                ? await moveMissingTabs(window.tabs, target.windowId)
+                : await saveToFolderUnchecked(target.folderId, window.tabs);
+            const normalWindows = await browser.windows.getAll({ windowTypes: ['normal'] });
+            if (normalWindows.length <= 1)
+                await browser.windows.create({});
+            await browser.windows.remove(window.id).catch(() => {});
+            if (folder)
+                await History.deleteFolder(folder.id, parseFolderTitle(folder.title)[0]);
+        } else if (source.folderId) {
+            const folder = await getNode(source.folderId);
+            if (folder?.type !== 'folder' || !await isInside(folder, rootId))
+                continue;
+            if (await windowIdOfLsid(parseFolderTitle(folder.title)[1]))
+                throw new Error(`"${parseFolderTitle(folder.title)[0]}" is open; merge the open window instead`);
+            added += await mergeFrom(folder.id, targetWindow ? { windowId: target.windowId } : { folderId: target.folderId });
+            const isOtherDevices = folder.parentId !== deviceFolderId && !!parseFolderTitle(folder.title)[1];
+            if (!isOtherDevices) // This device's, or an imported folder; another device's copy is left for that device
+                await History.deleteFolder(folder.id, parseFolderTitle(folder.title)[0]);
+        }
+        merged++;
+    }
+    if (targetWindow && await Name.load(target.windowId))
+        schedule(target.windowId, 0);
+    console.info(`Mirror: merged ${merged} window(s) into ${target.windowId ? `window ${target.windowId}` : `folder ${target.folderId}`}, ${added} tab(s) added`);
+    return { added, merged };
+}
+
+/**
+ * Stop syncing a window that's about to close, after saving its latest tabs. Returns its folder, if it has one.
+ * @param {Window} window
+ * @returns {Promise<BNode?>}
+ */
+async function freezeForClosing(window) {
+    const windowId = window.id;
+    const name = isMirrorable(window) ? await Name.load(windowId) : '';
+    closingWindows.add(windowId);
+    cancel(windowId);
+    while (running.has(windowId))
+        await running.get(windowId);
+    if (!name)
+        return null;
+    await syncWindow(windowId, true);
+    const lsid = await browser.sessions.getWindowValue(windowId, LSID_KEY);
+    return lsid ? findWindowFolder(lsid) : null;
+}
+
+/**
+ * Move tabs into a window, closing (instead of moving) those whose address the window already has.
+ * @param {Tab[]} tabs
+ * @param {WindowId} windowId
+ * @returns {Promise<number>} How many were moved
+ */
+async function moveMissingTabs(tabs, windowId) {
+    const have = new Set((await browser.tabs.query({ windowId })).map(tab => normalizeUrl(deplaceholderize(tab.url))));
+    const move = [];
+    for (const tab of tabs) {
+        const url = deplaceholderize(tab.url);
+        const key = normalizeUrl(url);
+        if (SKIPPED_URLS.has(url) || have.has(key))
+            continue;
+        have.add(key);
+        move.push(tab);
+    }
+    if (move.length)
+        await Action.execute({ action: 'send', tabs: move, windowId }); // Moves, or reopens across private/non-private
+    return move.length;
+}
+
+/**
+ * Bookmark tabs into a folder (skipping addresses already there). Doesn't close them.
+ * @param {BNodeId} folderId
+ * @param {Tab[]} tabs
+ * @returns {Promise<number>}
+ */
+async function saveToFolderUnchecked(folderId, tabs) {
+    const have = new Set((await browser.bookmarks.getChildren(folderId)).filter(n => n.url).map(n => normalizeUrl(n.url)));
+    const copies = tabs.filter(tab => !SKIPPED_URLS.has(deplaceholderize(tab.url)) && !have.has(normalizeUrl(deplaceholderize(tab.url)))).map(tab => ({ ...tab }));
+    await StashProp.Tab.prepare(copies);
+    let saved = 0;
+    for (const tab of copies) {
+        delete tab.stashId;
+        delete tab.stashParentId;
+        const url = deplaceholderize(tab.url);
+        if (have.has(normalizeUrl(url)))
+            continue;
+        have.add(normalizeUrl(url));
+        if (await browser.bookmarks.create({ parentId: folderId, url, title: StashProp.Tab.stringify(tab, folderId) || url }).then(() => true, () => false))
+            saved++;
+    }
+    return saved;
+}
+
 // ─── Backup ─────────────────────────────────────────────────────────────────
 
 export const BACKUP_FORMAT = 'live-sessions-backup';

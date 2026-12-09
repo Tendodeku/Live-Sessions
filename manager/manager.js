@@ -531,6 +531,7 @@ function groupMenuItems(group) {
         items.push({ label: 'New tab in window', run: () => browser.tabs.create({ windowId: group.open.id }) });
         items.push(...mergeItems(group, { windowId: group.open.id }));
         items.push({ label: 'Close duplicate tabs', run: () => removeDuplicates(group, { windowId: group.open.id }) });
+        items.push({ label: 'Merge windows into this one…', run: () => mergeInto(group) });
         if (group.lsid)
             items.push({ label: 'Version history…', run: () => showVersions(group) });
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
@@ -559,6 +560,7 @@ function groupMenuItems(group) {
     if (group.ownFolder) {
         items.push(...mergeItems(group, { folderId: group.ownFolder.id }));
         items.push({ label: 'Remove duplicate tabs', run: () => removeDuplicates(group, { folderId: group.ownFolder.id }) });
+        items.push({ label: 'Merge windows into this one…', run: () => mergeInto(group) });
         if (group.lsid)
             items.push({ label: 'Version history…', run: () => showVersions(group) });
         items.push(group.stashed
@@ -808,6 +810,76 @@ async function showVersions(group) {
     listDialog(`Version history: ${displayName(group)}`,
         rows.length ? 'Earlier tabs of this window, kept on this computer for 30 days.' : 'No earlier versions yet. Versions are kept as the window changes (at most every 15 minutes, and right away if many tabs close at once).',
         rows);
+}
+
+/**
+ * @param {Group} group
+ * @returns {{ windowId?: WindowId, folderId?: BNodeId }?} How the background refers to this window
+ */
+function windowRef(group) {
+    if (group.open) return { windowId: group.open.id };
+    const folder = group.ownFolder ?? group.importFolder ?? group.others[0]?.folder;
+    return folder ? { folderId: folder.id } : null;
+}
+
+/**
+ * Pick other windows and merge them into this one.
+ * @param {Group} target
+ */
+async function mergeInto(target) {
+    const candidates = state.groups.filter(group => group !== target && windowRef(group)
+        && !(target.ownFolder && group.open?.incognito)); // Private tabs aren't saved
+    if (!candidates.length)
+        return showStatus('No other windows to merge');
+    const describe = group => [
+        group.open ? (group.open.incognito ? 'open, private' : 'open') : group.importFolder ? 'needs setup' : group.stashed ? 'stashed' : group.ownFolder ? 'closed' : `on ${group.others.map(o => o.device).join(', ')}`,
+        `${tabCount(group)} tab(s)`,
+    ].join(' · ');
+    const picked = await pickDialog(`Merge into "${displayName(target)}"`,
+        'Tabs move into this window (tabs it already has are skipped). The merged windows close, and their saved copies go to Recently deleted. Other computers’ copies are only copied from.',
+        candidates.map(group => ({ value: group, text: displayName(group), detail: describe(group) })), 'Merge');
+    if (!picked?.length)
+        return;
+    await runBg({ type: 'mirrorMergeWindows', sources: picked.map(windowRef), target: windowRef(target) },
+        ({ added, merged }) => `Merged ${merged} window(s) into "${displayName(target)}": ${added} tab(s) added`);
+}
+
+/**
+ * A dialog with checkboxes. Resolves with the chosen values, or null if cancelled.
+ * @template T
+ * @param {string} title
+ * @param {string} text
+ * @param {{ value: T, text: string, detail?: string }[]} options
+ * @param {string} okLabel
+ * @returns {Promise<T[]?>}
+ */
+function pickDialog(title, text, options, okLabel) {
+    return new Promise(resolve => {
+        const $overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+        const close = result => { $overlay.remove(); removeEventListener('keydown', onKey, true); resolve(result); };
+        const onKey = event => { if (event.key === 'Escape') { close(null); event.stopImmediatePropagation(); } };
+        const $list = h('div', { class: 'vlist' });
+        const $boxes = options.map(option => {
+            const $box = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' }));
+            $list.append(h('label', { class: 'vrow pick' }, $box,
+                h('div', { class: 'vtext' }, h('div', { text: option.text }), option.detail ? h('div', { class: 'tag', text: option.detail }) : null)));
+            return $box;
+        });
+        const $ok = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'primary', text: okLabel, disabled: true }));
+        const $cancel = h('button', { type: 'button', text: 'Cancel' });
+        $list.addEventListener('change', () => {
+            const n = $boxes.filter($b => $b.checked).length;
+            $ok.disabled = !n;
+            $ok.textContent = n ? `${okLabel} ${n}` : okLabel;
+        });
+        $ok.addEventListener('click', () => close(options.filter((_, i) => $boxes[i].checked).map(o => o.value)));
+        $cancel.addEventListener('click', () => close(null));
+        $overlay.addEventListener('click', event => event.target === $overlay && close(null));
+        $overlay.append(h('div', { class: 'box wide' }, h('h3', { text: title }), h('p', { class: 'muted', text }), $list, h('div', { class: 'buttons' }, $cancel, $ok)));
+        document.body.append($overlay);
+        addEventListener('keydown', onKey, true);
+        $boxes[0]?.focus();
+    });
 }
 
 /**

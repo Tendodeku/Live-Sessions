@@ -409,3 +409,9 @@ body.sidebar .host { display: none; }
 .vrow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: var(--radius); background: var(--popup-row-color); }
 .vtext { flex: 1; min-width: 0; }
 .vtext .tag { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.vrow.pick { cursor: pointer; }
+.vrow.pick input { margin: 0 4px 0 0; }
+.overlay .buttons { gap: 8px; }
+.overlay button.primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--page-bg-color); font-weight: 600; }
+.overlay button.primary:disabled { opacity: .5; }
