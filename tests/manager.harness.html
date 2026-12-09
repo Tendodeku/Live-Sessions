@@ -39,12 +39,13 @@
       const game = mk(laptop.id, 'Gaming {"lsid":"game000001"}'); mk(game.id, 'Patch notes', 'https://game.example.com/patch'); mk(game.id, 'Build guide', 'https://wiki.example.com/build');
       const old = mk(dev.id, `Old project ${JSON.stringify({ lsid: 'old0000001', stashed: true, until: Date.now() + 3 * 86400e3, note: 'pick up after exams' })}`);
       const back = mk(dev.id, 'Job hunt {"lsid":"job0000001","stashed":true,"woke":true,"note":"apply before Friday"}'); mk(back.id, 'Listings', 'https://jobs.example.com/');
-      const kept = mk(dev.id, 'Recipe – Pasta night {"lsid":"unn0000001","unnamed":true}'); mk(kept.id, 'Recipe – Pasta night', 'https://food.example.com/pasta'); mk(kept.id, 'Shopping list', 'https://list.example.com/');
+      const loose = [{ id: 'loose1', time: Date.now() - 86400e3, name: 'Recipe – Pasta night', children: [{ title: 'Recipe – Pasta night', url: 'https://food.example.com/pasta' }, { title: 'Shopping list', url: 'https://list.example.com/' }] }];
+      const kept = { id: 'none' };
       const closedTimes = { trip000001: Date.now() - 12.5 * 86400e3, unn0000001: Date.now() - 86400e3 }; mk(old.id, 'Project brief', 'https://docs.example.com/d/brief'); mk(old.id, 'Mockups', 'https://design.example.com/mock');
       // Imported: a Winger folder copied into this device, and Tab Stash's folder dropped into Live Sessions
       const wf = mk(dev.id, 'Reading list {"private":false}'); mk(wf.id, 'Long article', 'https://read.example.com/a');
       const ts = mk(root.id, 'Tab Stash'); const tss = mk(ts.id, 'saved-2024-05-01T12:00:00.000Z'); mk(tss.id, 'Recipe', 'https://food.example.com/r'); mk(tss.id, 'Video', 'https://video.example.com/v');
-      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id, back.id, kept.id, wf.id, ts.id, tss.id].forEach(reidx);
+      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id, back.id, wf.id, ts.id, tss.id].forEach(reidx);
       const tree = id => { const n = { ...nodes.get(id) }; if (n.type === 'folder') n.children = kids(id).sort((a, b) => a.index - b.index).map(c => tree(c.id)); return n; };
 
       const tabsEv = { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(), onActivated: ev() };
@@ -127,7 +128,10 @@
                 if (!stashed) closedTimes[meta.lsid] = Date.now();
                 f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(next); bmEv.onChanged.fire(); return;
               }
-              case 'historyClosedTimes': return { times: closedTimes, days: 14 };
+              case 'historyClosedTimes': return { times: closedTimes, days: 14, loose, binDays: 30 };
+              case 'looseOpen': { const e = loose.find(x => x.id === msg.id); loose.splice(loose.indexOf(e), 1); const id = Math.max(...W.map(w => w.id)) + 1; W.push({ id, incognito: false, type: 'normal', name: '', lsid: null, tabs: e.children.map(c => tab(id, c.url, c.title)) }); fixIdx(); changed(); return id; }
+              case 'looseKeep': { const e = loose.find(x => x.id === msg.id); loose.splice(loose.indexOf(e), 1); const f = mk(dev.id, `${msg.name} ${JSON.stringify(msg.stashed ? { lsid: `k${e.id}`, stashed: true, ...(msg.until ? { until: msg.until } : {}), ...(msg.note ? { note: msg.note } : {}) } : { lsid: `k${e.id}` })}`); e.children.forEach(c => mk(f.id, c.title, c.url)); reidx(dev.id); reidx(f.id); bmEv.onCreated.fire(); return; }
+              case 'looseDelete': { const e = loose.find(x => x.id === msg.id); loose.splice(loose.indexOf(e), 1); trash.unshift({ id: `t${e.id}`, time: Date.now(), name: e.name, title: `${e.name} {"unnamed":true}`, device: '', loose: true, children: e.children }); bmEv.onRemoved.fire(); return; }
               case 'historyTrash': return trash;
               case 'historyVersions': return msg.lsid === 'trip000001' ? [
                 { time: Date.now() - 3600e3, name: 'Trip to Lisbon', tabs: [{ title: 'Flights', url: 'https://flights.example.com/lis' }, { title: 'Old hotel', url: 'https://hotel2.example.com/' }] },

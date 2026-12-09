@@ -112,6 +112,11 @@ body.wide #nav { display: block; }
 body.wide #pane { padding: 10px 16px; }
 
 .listHeading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    cursor: grab;
     margin: 10px 4px 4px;
     font-size: 11px;
     font-weight: 600;
@@ -358,7 +363,7 @@ body.sidebar .host { display: none; }
     gap: 8px;
 }
 
-/* Recently deleted */
+/* Recycle bin */
 .trash { margin-top: 8px; }
 .trashToggle {
     display: block;
@@ -448,3 +453,25 @@ body.sidebar .host { display: none; }
 .noteInput:focus, .snoozeDate:focus { outline: none; border-color: var(--accent-color); }
 .snoozeList .vrow { padding: 5px 6px; }
 .snoozeDate { padding: 2px 4px; font-size: 12px; }
+
+/* Section headings: drag to reorder, ⇅ for the order dialog */
+.listHeading .secText { flex: 1; }
+.listHeading .trashToggle + .secText { display: none; }
+.listHeading .trashToggle { flex: 1; width: auto; padding: 0; text-transform: inherit; letter-spacing: inherit; font-weight: inherit; }
+.secOrder {
+    visibility: hidden;
+    padding: 0 5px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    cursor: pointer;
+}
+.listHeading:hover .secOrder, .secOrder:focus-visible { visibility: visible; }
+.secOrder:hover { color: var(--text-color); }
+.listHeading.dropBefore { box-shadow: 0 -2px 0 var(--accent-color); }
+.listHeading.dropAfter { box-shadow: 0 2px 0 var(--accent-color); }
+.emptySection { margin: 0 6px 6px 22px; font-size: 12px; color: var(--muted-text-color); font-style: italic; }
+.binBar { display: flex; align-items: center; justify-content: space-between; margin: 0 6px 6px 22px; }
+.emptyBin { font-size: 12px; padding: 1px 8px; }

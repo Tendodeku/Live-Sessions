@@ -10,6 +10,7 @@ import { parseFolderTitle, snoozePresets, formatWhen, toLocalInput } from '../se
 /**
  * @typedef Entry
  * @property {'open' | 'saved' | 'remote'} kind
+ * @property {string} [looseId] - An unnamed closed window kept on this device (not in bookmarks)
  * @property {string} name
  * @property {string} [title] - Shown when there's no name
  * @property {number} count
@@ -19,7 +20,7 @@ import { parseFolderTitle, snoozePresets, formatWhen, toLocalInput } from '../se
  * @property {boolean} [isSaved]
  * @property {boolean} [stashed]
  * @property {import('../sessions.js').FolderMeta} [meta] - Note, snooze, kept unnamed
- * @property {number?} [daysLeft] - A closed window: days before it goes to Recently deleted
+ * @property {number?} [daysLeft] - A closed window: days before it goes to the Recycle bin
  * @property {string} [device]
  * @property {string[]} haystack - Lowercased texts to search (name, tab titles and addresses)
  */
@@ -64,6 +65,12 @@ function h(tag, props = {}, ...children) {
 
 const send = message => browser.runtime.sendMessage(message);
 
+/**
+ * @param {{ title: string, url?: string, children?: any[] }[]} children
+ * @returns {{ title: string, url: string }[]}
+ */
+const flatLinks = children => children.flatMap(child => child.url ? [{ title: child.title, url: child.url }] : flatLinks(child.children ?? []));
+
 // ─── Loading ────────────────────────────────────────────────────────────────
 
 async function load() {
@@ -77,7 +84,7 @@ async function load() {
     const closedTimes = closed?.times ?? {};
     state.expireDays = closed?.days ?? 14;
     if (Array.isArray(section_order))
-        state.sectionOrder = [...section_order, ...['open', 'imported', 'stashed', 'closed'].filter(c => !section_order.includes(c))];
+        state.sectionOrder = [...section_order, ...['open', 'imported', 'stashed', 'closed', 'bin'].filter(c => !section_order.includes(c))];
     const values = await Promise.all(windows.map(async w => ({
         name: (await browser.sessions.getWindowValue(w.id, 'givenName')) || '',
         lsid: (await browser.sessions.getWindowValue(w.id, 'lsId')) || null,
@@ -140,7 +147,13 @@ async function load() {
             }
         }
     }
-    const savedNames = new Set(saved.map(entry => entry.name.toLowerCase()));
+    for (const entry of closed?.loose ?? []) {
+        const links = flatLinks(entry.children);
+        const daysLeft = state.expireDays > 0 ? state.expireDays - (Date.now() - entry.time) / 86400000 : null;
+        saved.push({ kind: 'saved', looseId: entry.id, name: entry.name, count: links.length, stashed: false, meta: { unnamed: true }, daysLeft,
+            haystack: [entry.name, ...links.flatMap(l => [l.title, l.url])].map(text => (text ?? '').toLowerCase()), time: entry.time });
+    }
+    const savedNames = new Set(saved.filter(e => !e.looseId).map(entry => entry.name.toLowerCase()));
     // Stashed: ones that are back first, then snoozed ones by when they come back, then the rest. Closed: latest first
     const rank = e => e.meta?.woke ? 0 : e.meta?.until ? 1 : 2;
     saved.sort((a, b) => (rank(a) - rank(b)) || ((a.meta?.until ?? 0) - (b.meta?.until ?? 0)) || (b.time - a.time));
@@ -170,7 +183,7 @@ function renderList() {
     const visible = state.entries.filter(matches);
     const lists = {
         open: ['Open windows', visible.filter(e => e.kind === 'open')],
-        stashed: ['Stashed', visible.filter(e => e.kind === 'saved' && e.stashed)],
+        stashed: ['Stashed windows', visible.filter(e => e.kind === 'saved' && e.stashed)],
         closed: ['Closed windows', visible.filter(e => e.kind === 'saved' && !e.stashed)],
     };
 
@@ -239,7 +252,7 @@ function itemRow(entry, query) {
     let quick = null;
     if (entry.kind === 'open')
         quick = { label: 'Move tab here', title: 'Move the selected tab(s) to this window (Shift: and go there)', run: event => moveTabs(entry, event.shiftKey) };
-    else if (entry.kind === 'saved' && !state.current.incognito)
+    else if (entry.kind === 'saved' && !entry.looseId && !state.current.incognito)
         quick = { label: 'Save tab here', title: 'Save the selected tab(s) into this window and close them here', run: () => saveTabs(entry) };
     if (quick) {
         const $quick = h('button', { type: 'button', class: 'quick', title: quick.title, text: quick.label });
@@ -263,6 +276,8 @@ async function activate(entry, withTab) {
         if (withTab)
             return moveTabs(entry, true);
         await browser.windows.update(entry.windowId, { focused: true });
+    } else if (entry.looseId) {
+        await send({ type: 'looseOpen', id: entry.looseId });
     } else {
         await send({ type: 'mirrorReopen', folderIds: entry.folderIds });
     }

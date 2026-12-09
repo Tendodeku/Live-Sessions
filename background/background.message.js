@@ -222,8 +222,16 @@ const INTERNAL = {
 
     /** When each closed window was closed, and after how many days unused ones expire. */
     async historyClosedTimes() {
-        return { times: await History.getClosedTimes(), days: await Storage.getValue('closed_expire_days') };
+        const [times, days, loose, binDays] = await Promise.all([History.getClosedTimes(), Storage.getValue('closed_expire_days'), History.getLoose(), Storage.getValue('trash_keep_days')]);
+        return { times, days, loose, binDays };
     },
+
+    /** Unnamed closed windows (kept in local storage, not bookmarks). @param {{ id: string }} request */
+    looseOpen: ({ id }) => Mirror.openLoose(id),
+    /** @param {{ id: string, name: string, stashed?: boolean, until?: number, note?: string }} request */
+    looseKeep: ({ id, name, stashed, until, note }) => Mirror.keepLoose(id, name, { stashed, until, note }).then(() => {}),
+    /** @param {{ id: string }} request */
+    looseDelete: ({ id }) => History.looseToTrash(id),
 
     /**
      * Name given in the right-click menu's name window (page/prompt.html).
@@ -231,7 +239,7 @@ const INTERNAL = {
      */
     menuPrompt: ({ request, name }) => LsMenu.finishPrompt(request, name),
 
-    // Versions, recently deleted, merging, tidying, backup
+    // Versions, Recycle bin, merging, tidying, backup
 
     /** @param {{ lsid: string }} request */
     historyVersions: ({ lsid }) => History.getVersions(lsid),
@@ -244,7 +252,7 @@ const INTERNAL = {
     /** @param {{ id: string }} request */
     historyRestoreDeleted: async ({ id }) => { await Mirror.restoreDeleted(id); },
 
-    /** @param {{ id?: string }} request - Omit id to empty Recently deleted */
+    /** @param {{ id?: string }} request - Omit id to empty the Recycle bin */
     historyForget: ({ id }) => History.removeFromTrash(id),
 
     /** @param {{ folderId: BNodeId }} request */

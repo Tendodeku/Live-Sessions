@@ -40,8 +40,9 @@ export const STORED_PROPS = {
     show_popup_stashed_items: false,
 
     mirror_device_name: '', // Set on first run, e.g. "Windows (3f9a)"
-    closed_expire_days: 14, // Closed (not stashed) windows unused this long move to Recently deleted; 0 = never
-    section_order: ['open', 'imported', 'stashed', 'closed'], // Order of the lists in the sidebar and panel
+    closed_expire_days: 14, // Closed (not stashed) windows unused this long move to the Recycle bin; 0 = never
+    section_order: ['open', 'imported', 'stashed', 'closed', 'bin'], // Order of the lists in the sidebar and panel
+    trash_keep_days: 30, // How long the Recycle bin keeps windows; 0 = until emptied
     snooze_action: 'reopen', // When a stash's snooze ends: 'reopen' it, or 'notify' only
 
     theme: '',

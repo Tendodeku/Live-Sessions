@@ -169,3 +169,4 @@ footer { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-
 .snoozeBox .pickRow { display: flex; gap: 6px; }
 .snoozeBox .pickRow input { flex: 1; min-width: 0; }
 #stashLater[aria-expanded="true"] { border-color: var(--accent-color); }
+.snoozeBox[hidden] { display: none; }

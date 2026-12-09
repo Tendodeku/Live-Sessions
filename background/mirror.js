@@ -101,6 +101,7 @@ async function onSettled() {
             await ensureLsid(window.id, name);
         schedule(window.id, 0); // Unnamed windows too: their tabs are remembered (not saved) in case they close
     }
+    await migrateUnnamedFolders().catch(e => console.warn('Mirror: cannot move unnamed folders', e));
     await dropRestoredUnnamed().catch(e => console.warn('Mirror: cannot check restored windows', e));
     await expireClosed().catch(e => console.warn('Mirror: cannot expire closed windows', e));
     await scheduleSnoozes().catch(e => console.warn('Mirror: cannot schedule snoozes', e));
@@ -782,7 +783,7 @@ export async function openCopy({ folderIds, windowId: sourceWindowId, bookmarks 
     return windowId;
 }
 
-// ─── Versions, recently deleted, merging, tidying (used by the manager and menus) ──
+// ─── Versions, Recycle bin, merging, tidying (used by the manager and menus) ──
 
 /**
  * Asks Firefox rather than trusting `mirroredWindows`, which can lag behind while windows open and close.
@@ -849,6 +850,10 @@ export async function restoreDeleted(id) {
     const entry = await History.takeFromTrash(id);
     if (!entry)
         throw new Error('That window is no longer kept');
+    if (entry.loose) { // An unnamed closed window: back to Closed windows, still not in bookmarks
+        await History.addLoose({ name: entry.name, children: entry.children });
+        return null;
+    }
     let [name, lsid, stashed] = parseFolderTitle(entry.title);
     if (!lsid || await findWindowFolder(lsid) || await windowIdOfLsid(lsid))
         lsid = newLsid();
@@ -860,7 +865,7 @@ export async function restoreDeleted(id) {
 }
 
 /**
- * Delete a saved window's folder, keeping it in Recently deleted. Only folders inside Live Sessions.
+ * Delete a saved window's folder, keeping it in the Recycle bin. Only folders inside Live Sessions.
  * @param {BNodeId} folderId
  */
 export async function deleteSaved(folderId) {
@@ -995,7 +1000,7 @@ export async function saveToFolder(folderId, { tabIds = [], links = [] }) {
 
 /**
  * Merge windows into one. Tabs the target already has are skipped. Each source then goes away: an open source window
- * closes, and a source saved on this device moves to Recently deleted (so a merge can be undone). Other devices' folders
+ * closes, and a source saved on this device moves to the Recycle bin (so a merge can be undone). Other devices' folders
  * are only copied from, never changed.
  * @param {WindowRef[]} sources
  * @param {WindowRef} target
@@ -1134,21 +1139,81 @@ async function tabItems(tabs) {
 }
 
 /**
- * Keep a closed unnamed window under "Closed", named after its first tab.
+ * Keep a closed unnamed window under "Closed windows", named after its first tab. It's kept in local storage (this device
+ * only), not in bookmarks; naming or stashing it turns it into a saved window.
  * @param {{ title: string, url: string }[]} items
- * @returns {Promise<BNode?>}
+ * @returns {Promise<import('./history.js').LooseWindow?>}
  */
 export async function saveClosedUnnamed(items) {
     if (!items.length)
         return null;
     const first = items[0];
     const name = (StashProp.parseTitleJSON(first.title)[0] || hostOf(first.url) || 'Window').slice(0, 60);
+    const entry = await History.addLoose({ name, children: items });
+    console.info(`Mirror: kept closed unnamed window "${name}" (${items.length} tabs)`);
+    return entry;
+}
+
+/**
+ * Open an unnamed closed window again, as an ordinary (unnamed) window. It leaves "Closed windows".
+ * @param {string} id
+ * @returns {Promise<WindowId?>}
+ */
+export async function openLoose(id) {
+    const entry = (await History.getLoose()).find(e => e.id === id);
+    if (!entry)
+        throw new Error('That window is no longer kept');
+    const windowId = await openCopy({ bookmarks: flatBookmarks(entry.children) });
+    await History.takeLoose(id);
+    return windowId;
+}
+
+/**
+ * Name an unnamed closed window, keeping it as a saved window (closed or stashed).
+ * @param {string} id
+ * @param {string} name
+ * @param {{ stashed?: boolean, until?: number, note?: string }} [options]
+ * @returns {Promise<BNode>}
+ */
+export async function keepLoose(id, name, { stashed = false, until, note } = {}) {
+    name = Name.validify(name ?? '');
+    if (!name)
+        throw new Error('A name is needed');
+    const entry = await History.takeLoose(id);
+    if (!entry)
+        throw new Error('That window is no longer kept');
     const lsid = newLsid();
-    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name, lsid, { unnamed: true }) });
-    await History.createBookmarks(items, folder.id);
-    await History.markClosed(lsid);
-    console.info(`Mirror: kept closed unnamed window as "${name}" (${items.length} tabs)`);
+    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name, lsid, { stashed, until, note }) });
+    await History.createBookmarks(entry.children, folder.id);
+    if (stashed && until)
+        scheduleSnooze(folder.id, until);
+    else if (!stashed)
+        await History.markClosed(lsid);
     return folder;
+}
+
+/**
+ * @param {import('./history.js').BookmarkData[]} children
+ * @returns {{ title: string, url: string }[]}
+ */
+const flatBookmarks = children => children.flatMap(child => child.url ? [{ title: child.title, url: child.url }] : flatBookmarks(child.children ?? []));
+
+/**
+ * Earlier versions kept unnamed closed windows as bookmark folders: move them to local storage.
+ */
+async function migrateUnnamedFolders() {
+    const deviceFolderId = await getDeviceFolderId();
+    const [[tree], times] = await Promise.all([browser.bookmarks.getSubTree(deviceFolderId), History.getClosedTimes()]);
+    for (const folder of tree.children ?? []) {
+        if (folder.url)
+            continue;
+        const [name, lsid, stashed, meta] = parseFolderTitle(folder.title);
+        if (!meta.unnamed || stashed || await windowIdOfLsid(lsid))
+            continue;
+        await History.addLoose({ name, children: (folder.children ?? []).map(History.toData), time: times[lsid] ?? folder.dateAdded ?? Date.now() });
+        await browser.bookmarks.removeTree(folder.id);
+        await History.forgetClosed(lsid);
+    }
 }
 
 /** @param {string} url @returns {string} */
@@ -1158,26 +1223,20 @@ const hostOf = url => { try { return new URL(url).hostname; } catch { return '';
  * Firefox may have kept an unnamed window as "closed" while quitting, then restored it. Drop such recent copies.
  */
 async function dropRestoredUnnamed() {
-    const deviceFolderId = await getDeviceFolderId();
     const recent = Date.now() - 15 * 60 * 1000;
-    const [folders, windows] = await Promise.all([
-        browser.bookmarks.getSubTree(deviceFolderId).then(([tree]) => tree.children ?? []),
-        browser.windows.getAll({ populate: true, windowTypes: ['normal'] }),
-    ]);
+    const [loose, windows] = await Promise.all([History.getLoose(), browser.windows.getAll({ populate: true, windowTypes: ['normal'] })]);
     const openSets = windows.map(window => window.tabs.map(tab => normalizeUrl(deplaceholderize(tab.url))).filter(Boolean).sort().join('\n'));
-    for (const folder of folders) {
-        if (folder.url || !(folder.dateAdded > recent) || !parseFolderTitle(folder.title)[3].unnamed)
+    for (const entry of loose) {
+        if (!(entry.time > recent))
             continue;
-        const set = (folder.children ?? []).filter(n => n.url).map(n => normalizeUrl(n.url)).sort().join('\n');
-        if (set && openSets.includes(set)) {
-            await browser.bookmarks.removeTree(folder.id);
-            await History.forgetClosed(parseFolderTitle(folder.title)[1]);
-        }
+        const set = flatBookmarks(entry.children).map(b => normalizeUrl(b.url)).sort().join('\n');
+        if (set && openSets.includes(set))
+            await History.takeLoose(entry.id);
     }
 }
 
 /**
- * Closed (not stashed) windows unused for longer than the "closed_expire_days" setting move to Recently deleted.
+ * Closed (not stashed) windows unused for longer than the "closed_expire_days" setting move to the Recycle bin.
  * @returns {Promise<number>} How many expired
  */
 export async function expireClosed() {
@@ -1212,8 +1271,14 @@ export async function expireClosed() {
         if (!seen.has(lsid) && !openLsids.has(lsid)) { delete times[lsid]; changed = true; }
     if (changed)
         await History.setClosedTimes(times);
+    if (days > 0)
+        for (const entry of await History.getLoose())
+            if (now - entry.time > days * 86400000) {
+                await History.looseToTrash(entry.id);
+                expired++;
+            }
     if (expired)
-        console.info(`Mirror: ${expired} closed window(s) unused for ${days} days moved to Recently deleted`);
+        console.info(`Mirror: ${expired} closed window(s) unused for ${days} days moved to the Recycle bin`);
     return expired;
 }
 

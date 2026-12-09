@@ -3,10 +3,13 @@ History module - Safety nets for saved windows, kept on this device only (not sy
 
 - Versions: before a saved window's folder is rewritten, its previous tabs are kept as a snapshot when enough time has
   passed since the last one, or right away when many tabs are about to disappear (a crash, "close other tabs", a bad sync).
-- Recently deleted: a saved window deleted from the manager is kept here and can be restored.
+- Recycle bin: a saved window deleted from the manager, or a closed one that expired, is kept here and can be restored.
+- Unnamed closed windows: kept here instead of in bookmarks, listed under "Closed windows" until they expire.
 
 Stored in local storage under keys starting with "ls:", which `Storage.init()` leaves alone.
 */
+
+import * as Storage from '../storage.js';
 
 /** @import { BNodeId, BNode } from '../types.js' */
 
@@ -30,15 +33,26 @@ Stored in local storage under keys starting with "ls:", which `Storage.init()` l
  * @property {string} title - Folder title, including annotation
  * @property {string} device - Title of the device folder it was in
  * @property {BookmarkData[]} children
+ * @property {boolean} [loose] - Was an unnamed closed window (restores to Closed windows, not to bookmarks)
+ */
+/**
+ * An unnamed window that was closed, kept on this device only.
+ * @typedef LooseWindow
+ * @property {string} id
+ * @property {number} time - When it was closed
+ * @property {string} name - Its first tab's title
+ * @property {BookmarkData[]} children
  */
 
 export const PREFIX = 'ls:';
 const VERSIONS_PREFIX = `${PREFIX}v:`;
 const TRASH_KEY = `${PREFIX}trash`;
 const CLOSED_KEY = `${PREFIX}closed`;
+const LOOSE_KEY = `${PREFIX}loose`;
 
 const MAX_VERSIONS = 25;
-const MAX_TRASH = 50;
+const MAX_TRASH = 200;
+const MAX_LOOSE = 100;
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const VERSION_GAP_MS = 15 * 60 * 1000; // At most one routine snapshot per 15 minutes
 const BIG_DROP_COUNT = 3; // Snapshot right away if at least this many tabs...
@@ -107,7 +121,7 @@ async function saveVersions(lsid, versions) {
  */
 const sameTabs = (a, b) => a.length === b.length && a.every((tab, i) => tab.url === b[i].url && tab.title === b[i].title);
 
-// ─── Recently deleted ───────────────────────────────────────────────────────
+// ─── Recycle bin ───────────────────────────────────────────────────────
 
 /**
  * Keep a copy of a saved window's folder, then delete the folder.
@@ -127,8 +141,10 @@ export async function deleteFolder(folderId, name) {
  * @returns {Promise<DeletedWindow[]>} Newest first
  */
 export async function getTrash() {
-    const trash = (await browser.storage.local.get(TRASH_KEY))[TRASH_KEY];
-    return Array.isArray(trash) ? trash.filter(entry => Date.now() - entry.time < KEEP_MS) : [];
+    const [stored, days] = await Promise.all([browser.storage.local.get(TRASH_KEY), Storage.getValue('trash_keep_days')]);
+    const trash = stored[TRASH_KEY];
+    const keepMs = days > 0 ? days * 86400000 : Infinity; // 0: until emptied
+    return Array.isArray(trash) ? trash.filter(entry => Date.now() - entry.time < keepMs) : [];
 }
 
 /**
@@ -204,4 +220,53 @@ export async function forgetClosed(lsid) {
         delete times[lsid];
         await setClosedTimes(times);
     }
+}
+
+// ─── Unnamed closed windows (kept here, not in bookmarks) ───────────────────
+
+/** @returns {Promise<LooseWindow[]>} Newest first */
+export async function getLoose() {
+    const loose = (await browser.storage.local.get(LOOSE_KEY))[LOOSE_KEY];
+    return Array.isArray(loose) ? loose : [];
+}
+
+/** @param {LooseWindow[]} loose */
+async function saveLoose(loose) {
+    await browser.storage.local.set({ [LOOSE_KEY]: loose.slice(0, MAX_LOOSE) });
+}
+
+/**
+ * @param {{ name: string, children: BookmarkData[], time?: number }} window
+ * @returns {Promise<LooseWindow>}
+ */
+export async function addLoose({ name, children, time = Date.now() }) {
+    const entry = { id: crypto.randomUUID(), time, name, children };
+    await saveLoose([entry, ...await getLoose()].sort((a, b) => b.time - a.time));
+    return entry;
+}
+
+/**
+ * Take an unnamed closed window out of the list.
+ * @param {string} id
+ * @returns {Promise<LooseWindow?>}
+ */
+export async function takeLoose(id) {
+    const loose = await getLoose();
+    const entry = loose.find(e => e.id === id) ?? null;
+    if (entry)
+        await saveLoose(loose.filter(e => e !== entry));
+    return entry;
+}
+
+/**
+ * Move an unnamed closed window to the Recycle bin.
+ * @param {string} id
+ */
+export async function looseToTrash(id) {
+    const entry = await takeLoose(id);
+    if (!entry)
+        return;
+    /** @type {DeletedWindow} */
+    const deleted = { id: crypto.randomUUID(), time: Date.now(), name: entry.name, title: `${entry.name} {"unnamed":true}`, device: '', children: entry.children, loose: true };
+    await saveTrash([deleted, ...await getTrash()]);
 }

@@ -629,27 +629,65 @@ await test('windows merge: open into open, saved into open, saved into saved', a
     await assert.rejects(Mirror2.mergeWindows([{ windowId: 400 }], { folderId: remote.id }), /saved windows/);
 });
 
-await test('closed unnamed windows are kept under Closed; reopening one makes it an ordinary window again', async () => {
+await test('closed unnamed windows are kept (not in bookmarks); reopen, name, expire, restore', async () => {
     await sleep(2500); // Let earlier closes settle (two module copies are loaded in this file, so both react)
+    for (const e of await History.getLoose()) await History.takeLoose(e.id);
     const before = windowFolders().length;
     addWindow({ id: 500, urls: ['https://keep1.example/', 'https://keep2.example/'] });
     browser.windows.onCreated.fire({ id: 500 });
     browser.tabs.onCreated.fire({ windowId: 500 });
     await sleep(DEBOUNCE);
-    assert.equal(windowFolders().length, before, 'nothing saved while it is open');
     closeWindow(500);
     await sleep(2500);
-    const kept = windowFolders().find(f => f.title.includes('"unnamed":true') && f.title.includes('keep1'));
-    assert.ok(kept, 'kept after closing');
-    assert.match(kept.title, /^T:https:\/\/keep1\.example\/ \{/, 'named after its first tab');
-    assert.deepEqual(urlsIn(kept), ['https://keep1.example/', 'https://keep2.example/']);
-    const windowId = await Mirror2.reopen([kept.id]);
-    assert.ok(W.windows.has(windowId));
-    assert.equal(W.values.get(windowId).givenName, undefined, 'opens unnamed');
-    assert.equal(B.nodes.has(kept.id), false, 'leaves Closed once reopened');
+    assert.equal(windowFolders().length, before, 'no bookmark folder made');
+    const kept = (await History.getLoose()).find(e => e.children.some(c => c.url === 'https://keep1.example/'));
+    assert.ok(kept, 'kept in local storage');
+    assert.equal(kept.name, 'T:https://keep1.example/', 'named after its first tab');
+    // Reopen: an ordinary unnamed window, and it leaves the list
+    const windowId = await Mirror2.openLoose(kept.id);
+    assert.deepEqual(W.windows.get(windowId).tabs.map(t => t.url), ['https://keep1.example/', 'https://keep2.example/']);
+    assert.equal(W.values.get(windowId).givenName, undefined);
+    assert.ok(!(await History.getLoose()).some(e => e.id === kept.id));
+    // Naming one keeps it as a saved (bookmarked) window
+    const b = await History.addLoose({ name: 'Recipes', children: [{ title: 'R', url: 'https://r.example/' }] });
+    const folder = await Mirror2.keepLoose(b.id, 'Dinner ideas', { stashed: true, note: 'for Sunday' });
+    assert.equal(folder.title, 'Dinner ideas {"lsid":"' + Mirror2.parseFolderTitle(folder.title)[1] + '","stashed":true,"note":"for Sunday"}');
+    assert.deepEqual(urlsIn(folder), ['https://r.example/']);
+    // Expiry sends it to the Recycle bin; restoring brings it back to the list, not to bookmarks
+    const c = await History.addLoose({ name: 'Old tabs', children: [{ title: 'O', url: 'https://o.example/' }], time: Date.now() - 20 * 86400000 });
+    await Mirror2.expireClosed();
+    assert.ok(!(await History.getLoose()).some(e => e.id === c.id));
+    const binned = (await History.getTrash()).find(e => e.name === 'Old tabs');
+    assert.ok(binned?.loose);
+    assert.equal(await Mirror2.restoreDeleted(binned.id), null);
+    assert.ok((await History.getLoose()).some(e => e.name === 'Old tabs'));
 });
 
-await test('closed windows unused for the set number of days go to Recently deleted; stashed never do', async () => {
+await test('unnamed folders from older versions move out of bookmarks', async () => {
+    const f = await bookmarks.create({ parentId: device().id, title: 'Old unnamed {"lsid":"unnold0001","unnamed":true}' });
+    await bookmarks.create({ parentId: f.id, title: 'U', url: 'https://u.example/' });
+    const Mirror4 = await import('../background/mirror.js?migrate');
+    Mirror4.init();
+    await sleep(SETTLE + 500);
+    assert.equal(B.nodes.has(f.id), false, 'folder removed');
+    assert.ok((await History.getLoose()).some(e => e.name === 'Old unnamed' && e.children[0].url === 'https://u.example/'));
+});
+
+await test('the Recycle bin keeps windows for the chosen number of days (0 = until emptied)', async () => {
+    await browser.storage.local.set({ 'ls:trash': [
+        { id: 'bin1', time: Date.now() - 10 * 86400000, name: 'Ten days', title: 'Ten days {"lsid":"bin0000001"}', device: '', children: [] },
+        { id: 'bin2', time: Date.now() - 400 * 86400000, name: 'Ancient', title: 'Ancient {"lsid":"bin0000002"}', device: '', children: [] },
+    ] });
+    await browser.storage.session.set({ trash_keep_days: 7 });
+    assert.deepEqual((await History.getTrash()).map(e => e.id), []);
+    await browser.storage.session.set({ trash_keep_days: 30 });
+    assert.deepEqual((await History.getTrash()).map(e => e.id), ['bin1']);
+    await browser.storage.session.set({ trash_keep_days: 0 });
+    assert.deepEqual((await History.getTrash()).map(e => e.id), ['bin1', 'bin2']);
+    await browser.storage.session.set({ trash_keep_days: 30 });
+});
+
+await test('closed windows unused for the set number of days go to the Recycle bin; stashed never do', async () => {
     const old = await bookmarks.create({ parentId: device().id, title: 'Old closed {"lsid":"oldclosed1"}' });
     await bookmarks.create({ parentId: old.id, title: 'O', url: 'https://old.example/' });
     const kept = await bookmarks.create({ parentId: device().id, title: 'Old stash {"lsid":"oldstash01","stashed":true}' });

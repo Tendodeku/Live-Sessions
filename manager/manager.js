@@ -47,11 +47,13 @@ import { folderTitle, parseFolderTitle, snoozePresets, formatWhen, toLocalInput,
  * @property {Section[]} sections
  * @property {boolean} stashed - Put away with Stash (listed under "Stashed" rather than "Closed")
  * @property {import('../sessions.js').FolderMeta} meta - Note, snooze, and whether it was kept unnamed
+ * @property {import('../background/history.js').LooseWindow?} loose - An unnamed closed window (not in bookmarks)
  * @property {number} lastUsed - Time the window was last used (open) or its saved tabs last changed (closed)
  * @property {BNode?} importFolder - A folder Live Sessions didn't make, waiting to be set up
  * @property {string?} importedFrom - Title of the folder it was found in, if not this device's folder or Live Sessions itself
  */
 /** @typedef {'open' | 'imported' | 'closed' | 'stashed'} Category */
+/** @typedef {Category | 'bin'} Section - A list in the sidebar (window categories, and the Recycle bin) */
 /** @typedef {'custom' | 'name' | 'recent' | 'tabs'} SortMode */
 
 const IS_PAGE = location.hash === '#page';
@@ -88,8 +90,10 @@ const state = {
     /** Saved windows deleted on this device, kept for 30 days. @type {import('../background/history.js').DeletedWindow[]} */ trash: [],
     trashOpen: false,
     /** When this device's closed windows were closed (lsid → ms). @type {Object<string, number>} */ closedTimes: {},
-    /** Closed windows unused this many days go to Recently deleted (0 = never). */ expireDays: 14,
-    /** @type {Category[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed'],
+    /** Closed windows unused this many days go to the Recycle bin (0 = never). */ expireDays: 14,
+    /** @type {Section[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed', 'bin'],
+    /** Unnamed closed windows, kept on this device (not in bookmarks). @type {import('../background/history.js').LooseWindow[]} */ loose: [],
+    /** The Recycle bin keeps windows this many days (0 = until emptied). */ binDays: 30,
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
 /** @type {Map<string, Group>} */ let groupsByKey = new Map();
@@ -111,6 +115,8 @@ async function load() {
     ]);
     state.closedTimes = closed?.times ?? {};
     state.expireDays = closed?.days ?? 14;
+    state.loose = closed?.loose ?? [];
+    state.binDays = closed?.binDays ?? 30;
     state.sectionOrder = cleanSectionOrder(section_order);
 
     const windowValues = await Promise.all(windows.map(async window => ({
@@ -180,6 +186,17 @@ async function load() {
         }
     }
 
+    // Unnamed windows that were closed: kept on this device, not in bookmarks
+    for (const entry of state.loose) {
+        const group = makeGroup(`u:${entry.id}`, entry.name, { loose: entry, meta: { unnamed: true }, lastUsed: entry.time });
+        const section = makeSection(group, null, null);
+        section.items = flatLinks(entry.children).map((link, i) => {
+            const [title, props] = parseTitleJSON(link.title);
+            return { key: `u:${entry.id}:${i}`, kind: 'link', id: null, index: i, title: title || link.url, url: link.url, pinned: !!props?.pinned, section };
+        });
+        closedGroups.push(group);
+    }
+
     // Other devices' folders join the open or closed window with the same name, or become their own closed window
     for (const { device, folder } of otherDeviceFolders) {
         const [name, , stashed, meta] = parseFolderTitle(folder.title);
@@ -217,7 +234,13 @@ async function load() {
  * @param {Partial<Group>} props
  * @returns {Group}
  */
-const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, meta: {}, lastUsed: 0, importFolder: null, importedFrom: null, ...props });
+const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, meta: {}, loose: null, lastUsed: 0, importFolder: null, importedFrom: null, ...props });
+
+/**
+ * @param {import('../background/history.js').BookmarkData[]} children
+ * @returns {{ title: string, url: string }[]}
+ */
+const flatLinks = children => children.flatMap(child => child.url ? [{ title: child.title, url: child.url }] : flatLinks(child.children ?? []));
 
 /** @param {BNode} folder @returns {number} */
 const folderTime = folder => folder.dateGroupModified ?? folder.dateAdded ?? 0;
@@ -257,15 +280,15 @@ const bookmarkItems = (folder, section) => (folder.children ?? []).filter(node =
 
 /** @param {Group} group @returns {Category} */
 const categoryOf = group => group.open ? 'open' : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
-const HEADINGS = { open: 'Open windows', imported: 'Needs setup', stashed: 'Stashed', closed: 'Closed windows' };
-const DEFAULT_SECTION_ORDER = /** @type {Category[]} */ (['open', 'imported', 'stashed', 'closed']);
-/** @returns {[Category, string][]} Sections in the order the user chose */
-const categoryHeadings = () => state.sectionOrder.map(category => [category, HEADINGS[category]]);
+const HEADINGS = { open: 'Open windows', imported: 'Needs setup', stashed: 'Stashed windows', closed: 'Closed windows', bin: 'Recycle bin' };
+const DEFAULT_SECTION_ORDER = /** @type {Section[]} */ (['open', 'imported', 'stashed', 'closed', 'bin']);
+/** @returns {[Category, string][]} Window sections in the order the user chose (the Recycle bin is placed separately) */
+const categoryHeadings = () => /** @type {[Category, string][]} */ (state.sectionOrder.filter(c => c !== 'bin').map(category => [category, HEADINGS[category]]));
 /**
  * @param {any} order
  * @returns {Category[]} A valid order: every section once
  */
-function cleanSectionOrder(order) {
+function cleanSectionOrder(order) { // @returns Section[]
     const known = Array.isArray(order) ? order.filter((c, i) => c in HEADINGS && order.indexOf(c) === i) : [];
     return [...known, ...DEFAULT_SECTION_ORDER.filter(c => !known.includes(c))];
 }
@@ -275,7 +298,7 @@ function cleanSectionOrder(order) {
  * @param {Group} group
  * @returns {string}
  */
-const orderKey = group => group.lsid ? `l:${group.lsid}` : group.open ? `w:${group.open.id}` : group.importFolder ? `i:${group.importFolder.id}` : `n:${group.name}`;
+const orderKey = group => group.loose ? `u:${group.loose.id}` : group.lsid ? `l:${group.lsid}` : group.open ? `w:${group.open.id}` : group.importFolder ? `i:${group.importFolder.id}` : `n:${group.name}`;
 
 /**
  * Groups of one category, in the chosen sort order.
@@ -347,8 +370,8 @@ function render() {
     document.body.classList.toggle('wide', isWide());
     $sort.value = state.sort;
     const query = state.query.toLowerCase();
-    /** @type {[Category, string, { group: Group, filter: Set<string> | true }[]][]} */
-    const lists = categoryHeadings().map(([category, heading]) => [category, heading,
+    /** @type {[Section, string, { group: Group, filter: Set<string> | true }[]][]} */
+    const lists = state.sectionOrder.map(category => [category, HEADINGS[category], category === 'bin' ? [] :
         sortedGroups(category).map(group => ({ group, filter: filterGroup(group, query) })).filter(({ filter }) => filter)]);
     const visible = lists.flatMap(([, , list]) => list);
 
@@ -358,9 +381,15 @@ function render() {
     if (isWide()) {
         // Left: window list. Right: the selected window, or all search matches
         for (const [category, heading, list] of lists) {
-            if (!list.length)
+            if (category === 'bin') {
+                if (!query) $nav.append(trashBlock());
+                continue;
+            }
+            if (!list.length && (query || category === 'imported'))
                 continue;
             $nav.append(listHeading(category, heading));
+            if (!list.length)
+                $nav.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group } of list)
                 $nav.append(groupHeader(group, { nav: true }));
         }
@@ -372,9 +401,15 @@ function render() {
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     } else {
         for (const [category, heading, list] of lists) {
-            if (!list.length)
+            if (category === 'bin') {
+                if (!query) $pane.append(trashBlock());
+                continue;
+            }
+            if (!list.length && (query || category === 'imported'))
                 continue;
             $pane.append(listHeading(category, heading));
+            if (!list.length)
+                $pane.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group, filter } of list) {
                 const expanded = query ? true : state.expanded.has(group.key);
                 $pane.append(groupHeader(group, { expanded }));
@@ -385,35 +420,48 @@ function render() {
         if (!visible.length)
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     }
-    if (!query && state.trash.length)
-        (isWide() ? $nav : $pane).append(trashBlock());
     updateSelectionUI();
 }
 
+const EMPTY_TEXT = { open: 'No open windows', stashed: 'Nothing stashed. Stash a window to keep it for later.', closed: 'Windows you close show up here.', imported: '' };
+
 /**
- * @param {Category} category
- * @param {string} heading
+ * A section heading. Drag it to put the sections in another order; ⇅ opens the order dialog.
+ * @param {Section} category
+ * @param {string | Node} heading
+ * @param {Node} [lead] - Shown before the heading text (the Recycle bin's toggle)
  * @returns {HTMLElement}
  */
-function listHeading(category, heading) {
-    const hint = category === 'closed' ? (state.expireDays > 0 ? `Closed windows are kept for ${state.expireDays} days after you last use them, then go to Recently deleted.` : 'Closed windows are kept until you delete them.')
-        : category === 'stashed' ? 'Windows you put away on purpose. They stay until you delete them; a snoozed one comes back by itself.' : null;
-    return h('div', { class: 'listHeading', text: heading, title: hint });
+function listHeading(category, heading, lead) {
+    const hint = category === 'closed' ? (state.expireDays > 0 ? `Closed windows are kept for ${state.expireDays} days after you last use them, then go to the Recycle bin.` : 'Closed windows are kept until you delete them.')
+        : category === 'stashed' ? 'Windows you put away on purpose. They stay until you delete them; a snoozed one comes back by itself.'
+        : category === 'bin' ? (state.binDays > 0 ? `Deleted and expired windows, kept ${state.binDays} days.` : 'Deleted and expired windows, kept until you empty the bin.') : null;
+    const $order = h('button', { type: 'button', class: 'secOrder', title: 'Change the order of the lists (or drag a heading)', 'aria-label': 'Change the order of the lists', text: '⇅' });
+    $order.addEventListener('click', event => { event.stopPropagation(); sectionOrderDialog(); });
+    return h('div', { class: 'listHeading', draggable: 'true', dataset: { category }, title: hint },
+        lead ?? null, h('span', { class: 'secText', text: heading }), $order);
 }
 
 /**
- * "Recently deleted" list: saved windows deleted on this device in the last 30 days.
+ * The Recycle bin: saved windows deleted on this device, and closed windows that expired.
  * @returns {HTMLElement}
  */
 function trashBlock() {
-    const $block = h('div', { class: 'trash' },
-        h('button', { type: 'button', class: 'listHeading trashToggle', 'aria-expanded': String(state.trashOpen), text: `${state.trashOpen ? '▾' : '▸'} Recently deleted · ${state.trash.length}` }));
-    $block.firstChild.addEventListener('click', () => { state.trashOpen = !state.trashOpen; render(); });
+    const $toggle = h('button', { type: 'button', class: 'trashToggle', 'aria-expanded': String(state.trashOpen), text: `${state.trashOpen ? '▾' : '▸'} ${HEADINGS.bin} · ${state.trash.length}` });
+    $toggle.addEventListener('click', () => { state.trashOpen = !state.trashOpen; render(); });
+    const $block = h('div', { class: 'trash' }, listHeading('bin', '', $toggle));
     if (!state.trashOpen)
         return $block;
+    if (!state.trash.length)
+        $block.append(h('div', { class: 'emptySection', text: 'The Recycle bin is empty.' }));
+    if (state.trash.length) {
+        const $empty = h('button', { type: 'button', class: 'emptyBin', text: 'Empty Recycle bin' });
+        $empty.addEventListener('click', emptyBin);
+        $block.append(h('div', { class: 'binBar' }, h('span', { class: 'tag', text: state.binDays > 0 ? `Kept ${state.binDays} days` : 'Kept until emptied' }), $empty));
+    }
     for (const entry of state.trash) {
         const count = countBookmarks(entry.children);
-        const $restore = h('button', { type: 'button', title: 'Put it back as a closed saved window', text: 'Restore' });
+        const $restore = h('button', { type: 'button', title: 'Put it back under Closed windows', text: 'Restore' });
         const $forget = h('button', { type: 'button', class: 'more', title: 'Delete forever', 'aria-label': 'Delete forever', text: '✕' });
         $restore.addEventListener('click', () => runBg({ type: 'historyRestoreDeleted', id: entry.id }, `Restored "${entry.name}"`));
         $forget.addEventListener('click', async () => {
@@ -503,7 +551,7 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (!nav) {
         if (group.open && !isCurrent)
             actions.append(h('button', { type: 'button', dataset: { action: 'focusWindow' }, title: 'Switch to this window', text: 'Go' }));
-        if (!group.open && (group.ownFolder || group.others.length))
+        if (!group.open && (group.ownFolder || group.others.length || group.loose))
             actions.append(h('button', { type: 'button', dataset: { action: 'reopen' }, title: 'Reopen this window', text: 'Open' }));
         if (group.importFolder)
             actions.append(h('button', { type: 'button', class: 'setup', dataset: { action: 'setup' }, title: 'Name this folder and turn it into a saved window', text: 'Set up' }));
@@ -513,7 +561,7 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     const tags = [];
     if (group.open?.incognito) tags.push('private');
     if (group.importFolder) tags.push(group.importedFrom ? `in ${group.importedFrom}` : 'not set up');
-    else if (!group.open && !group.ownFolder) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
+    else if (!group.open && !group.ownFolder && !group.loose) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
     if (group.stashed && group.meta.until)
         tags.push(`⏰ back ${formatWhen(group.meta.until)}`);
     const left = expiresIn(group);
@@ -530,18 +578,20 @@ function groupHeader(group, { nav, title, expanded } = {}) {
         h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
-        tags.length ? h('span', { class: 'tag', text: tags.join(' · '), title: left !== null && left <= 3 ? 'Not used for a while: it moves to Recently deleted soon. Open it, or stash it to keep it.' : null }) : null,
+        tags.length ? h('span', { class: 'tag', text: tags.join(' · '), title: left !== null && left <= 3 ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null }) : null,
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
     );
 }
 
 /**
- * Days left before a closed (not stashed) window goes to Recently deleted, or null if it doesn't expire.
+ * Days left before a closed (not stashed) window goes to the Recycle bin, or null if it doesn't expire.
  * @param {Group} group
  * @returns {number?}
  */
 function expiresIn(group) {
+    if (group.loose)
+        return state.expireDays > 0 ? state.expireDays - (Date.now() - group.loose.time) / 86400000 : null;
     if (group.open || group.stashed || !group.ownFolder || !group.lsid || !(state.expireDays > 0))
         return null;
     const closedAt = state.closedTimes[group.lsid];
@@ -583,6 +633,13 @@ function groupMenuItems(group) {
         if (selected.length && section)
             items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
         items.push({ label: 'Delete folder…', run: () => deleteSaved(group), danger: true });
+        return items;
+    }
+    if (group.loose) {
+        items.push({ label: 'Open window', run: () => reopen(group) });
+        items.push({ label: 'Name and keep…', run: () => startRenameByKey(group.key) });
+        items.push({ label: 'Stash with snooze or note…', run: () => stashDialog(group) });
+        items.push({ label: 'Move to Recycle bin', run: () => runBg({ type: 'looseDelete', id: group.loose.id }, `"${displayName(group)}" is in the Recycle bin`), danger: true });
         return items;
     }
     if (group.ownFolder || group.others.length)
@@ -648,7 +705,7 @@ function groupBody(group, filter) {
  * @returns {HTMLElement}
  */
 function itemRow(item) {
-    const classes = ['row', item.kind === 'bm' ? 'saved' : 'live'];
+    const classes = ['row', item.kind === 'tab' ? 'live' : 'saved'];
     if (item.active) classes.push('active');
     if (item.discarded) classes.push('discarded');
     if (state.selected.has(item.key)) classes.push('selected');
@@ -749,6 +806,10 @@ async function goTo(item) {
         await browser.windows.update(windowId, { focused: true });
         return;
     }
+    if (item.kind === 'link') {
+        await browser.tabs.create({ url: item.url, windowId: state.currentWindowId }).catch(e => showStatus(`Could not open: ${e.message}`));
+        return;
+    }
     await browser.runtime.sendMessage({ type: 'mirrorOpenBookmarks', bookmarkIds: [item.id], windowId: state.currentWindowId, activate: true });
 }
 
@@ -776,6 +837,10 @@ async function closeItems(items) {
  * @param {boolean} [allDevices]
  */
 async function reopen(group, allDevices = false) {
+    if (group.loose) {
+        await runBg({ type: 'looseOpen', id: group.loose.id });
+        return;
+    }
     const folderIds = allDevices
         ? [group.ownFolder, ...group.others.map(o => o.folder)].filter(Boolean).map(f => f.id)
         : [(group.ownFolder ?? group.others[0].folder).id];
@@ -815,9 +880,9 @@ async function deleteSaved(group) {
     const folder = group.ownFolder ?? group.importFolder;
     const count = mainSection(group)?.items.length ?? 0;
     const what = group.importFolder ? `the folder "${displayName(group)}"` : `the saved window "${displayName(group)}"`;
-    if (!await confirmDialog(`Delete ${what} and its ${count} tab(s)? You can restore it from "Recently deleted" for 30 days.`, 'Delete'))
+    if (!await confirmDialog(`Delete ${what} and its ${count} tab(s)? You can restore it from the Recycle bin${state.binDays > 0 ? ` for ${state.binDays} days` : ''}.`, 'Delete'))
         return;
-    await runBg({ type: 'mirrorDelete', folderId: folder.id }, `Deleted "${displayName(group)}". Restore it from Recently deleted.`);
+    await runBg({ type: 'mirrorDelete', folderId: folder.id }, `"${displayName(group)}" is in the Recycle bin`);
 }
 
 /**
@@ -890,7 +955,7 @@ async function mergeInto(target) {
         `${tabCount(group)} tab(s)`,
     ].join(' · ');
     const picked = await pickDialog(`Merge into "${displayName(target)}"`,
-        'Tabs move into this window (tabs it already has are skipped). The merged windows close, and their saved copies go to Recently deleted. Other computers’ copies are only copied from.',
+        'Tabs move into this window (tabs it already has are skipped). The merged windows close, and their saved copies go to the Recycle bin. Other computers’ copies are only copied from.',
         candidates.map(group => ({ value: group, text: displayName(group), detail: describe(group) })), 'Merge');
     if (!picked?.length)
         return;
@@ -998,6 +1063,11 @@ function importBackup() {
     $file.click();
 }
 
+async function emptyBin() {
+    if (await confirmDialog(`Delete all ${state.trash.length} window(s) in the Recycle bin forever? This can't be undone.`, 'Empty'))
+        runBg({ type: 'historyForget' }, 'The Recycle bin is empty');
+}
+
 /** Items for the toolbar's ⋯ menu. */
 function toolsMenuItems() {
     const items = [
@@ -1006,11 +1076,7 @@ function toolsMenuItems() {
         { label: 'Import backup…', run: importBackup },
     ];
     if (state.trash.length) {
-        items.push({ label: state.trashOpen ? 'Hide Recently deleted' : 'Show Recently deleted', run: () => { state.trashOpen = !state.trashOpen; render(); } });
-        items.push({ label: 'Empty Recently deleted…', danger: true, run: async () => {
-            if (await confirmDialog(`Delete all ${state.trash.length} recently deleted window(s) forever?`, 'Empty'))
-                runBg({ type: 'historyForget' }, 'Recently deleted is empty');
-        } });
+        items.push({ label: 'Empty Recycle bin…', danger: true, run: emptyBin });
     }
     return items;
 }
@@ -1044,7 +1110,7 @@ function suggestName(title) {
 }
 
 /** @param {Group} group @returns {boolean} */
-const canRename = group => !!(group.open || group.ownFolder);
+const canRename = group => !!(group.open || group.ownFolder || group.loose);
 
 /**
  * @param {Group} group
@@ -1084,6 +1150,11 @@ function startRename(group, $name) {
  */
 async function commitRename(group, value) {
     let name = Name.validify(value);
+    if (group.loose) { // Naming keeps it as a saved window (even with the suggested name)
+        if (name)
+            await browser.runtime.sendMessage({ type: 'looseKeep', id: group.loose.id, name });
+        return;
+    }
     if (name === group.name)
         return;
     if (group.open) {
@@ -1162,7 +1233,12 @@ async function stashDialog(group) {
         verb, { until: group.meta.until, note: group.meta.note });
     if (!result)
         return;
-    if (group.open) {
+    if (group.loose) {
+        const name = await promptDialog('Name this window to stash it.', 'Name and stash', { value: group.name });
+        if (!Name.validify(name ?? ''))
+            return;
+        await runBg({ type: 'looseKeep', id: group.loose.id, name, stashed: true, until: result.until || undefined, note: result.note || undefined });
+    } else if (group.open) {
         if (!group.name) {
             const name = await promptDialog('Name this window to stash it.', 'Name and stash', { value: activeTabTitle(group) });
             if (!Name.validify(name ?? ''))
@@ -1238,7 +1314,16 @@ function snoozeDialog(title, text, okLabel, current) {
     });
 }
 
-/** Let the user put the sections (Open, Needs setup, Stashed, Closed) in any order. */
+/**
+ * @param {Section[]} order
+ */
+async function saveSectionOrder(order) {
+    state.sectionOrder = cleanSectionOrder(order);
+    render();
+    await Promise.all([browser.storage.local.set({ section_order: state.sectionOrder }), browser.storage.session?.set({ section_order: state.sectionOrder })]).catch(() => {});
+}
+
+/** Let the user put the sections (Open, Needs setup, Stashed, Closed, Recycle bin) in any order. */
 function sectionOrderDialog() {
     let order = [...state.sectionOrder];
     const $overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Section order' });
@@ -1264,14 +1349,12 @@ function sectionOrderDialog() {
     const $cancel = h('button', { type: 'button', text: 'Cancel' });
     $reset.addEventListener('click', () => { order = [...DEFAULT_SECTION_ORDER]; draw(); });
     $cancel.addEventListener('click', close);
-    $ok.addEventListener('click', async () => {
+    $ok.addEventListener('click', () => {
         close();
-        state.sectionOrder = order;
-        await Promise.all([browser.storage.local.set({ section_order: order }), browser.storage.session?.set({ section_order: order })]).catch(() => {});
-        render();
+        saveSectionOrder(order);
     });
     $overlay.addEventListener('click', event => event.target === $overlay && close());
-    $overlay.append(h('div', { class: 'box' }, h('h3', { text: 'Section order' }), h('p', { class: 'muted', text: 'Choose the order of the lists, here and in the toolbar panel.' }), $list, h('div', { class: 'buttons' }, $reset, $cancel, $ok)));
+    $overlay.append(h('div', { class: 'box' }, h('h3', { text: 'Section order' }), h('p', { class: 'muted', text: 'Choose the order of the lists, here and in the toolbar panel. You can also drag a heading.' }), $list, h('div', { class: 'buttons' }, $reset, $cancel, $ok)));
     document.body.append($overlay);
     addEventListener('keydown', onKey, true);
 }
@@ -1476,8 +1559,33 @@ const DRAG_TYPE = 'application/x-live-sessions';
 /** Window being dragged to a new place in the list. @type {Group?} */ let dragGroup = null;
 const GROUP_DRAG_TYPE = 'application/x-live-sessions-window';
 
+/** Section heading being dragged to a new place. @type {Section?} */ let dragSection = null;
+const SECTION_DRAG_TYPE = 'application/x-live-sessions-section';
+
+/**
+ * @param {DragEvent} event
+ * @returns {{ category: Section, before: boolean, $head: HTMLElement }?}
+ */
+function sectionDropTargetAt(event) {
+    const $head = /** @type {HTMLElement} */ (event.target).closest?.('.listHeading[data-category]');
+    const category = /** @type {Section} */ ($head?.dataset.category);
+    if (!category || category === dragSection)
+        return null;
+    const rect = $head.getBoundingClientRect();
+    return { category, before: event.clientY < rect.top + rect.height / 2, $head };
+}
+
 document.addEventListener('dragstart', event => {
     const $target = /** @type {HTMLElement} */ (event.target);
+    const $section = $target.closest?.('.listHeading[data-category]');
+    if ($section) {
+        dragSection = /** @type {Section} */ ($section.dataset.category);
+        closeMenu();
+        state.dragging = true;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData(SECTION_DRAG_TYPE, dragSection);
+        return;
+    }
     const $row = $target.closest?.('.row');
     if (!$row) {
         const $head = $target.closest?.('.ghead');
@@ -1502,6 +1610,7 @@ document.addEventListener('dragstart', event => {
 });
 
 document.addEventListener('dragend', () => {
+    dragSection = null;
     state.dragging = false;
     dragItems = [];
     dragGroup = null;
@@ -1510,6 +1619,17 @@ document.addEventListener('dragend', () => {
 });
 
 document.addEventListener('dragover', event => {
+    if (dragSection) {
+        const drop = sectionDropTargetAt(event);
+        clearDropMarker();
+        if (!drop)
+            return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        $dropMarker = drop.$head;
+        $dropMarker.classList.add(drop.before ? 'dropBefore' : 'dropAfter');
+        return;
+    }
     if (dragGroup) {
         const drop = groupDropTargetAt(event);
         clearDropMarker();
@@ -1534,6 +1654,21 @@ document.addEventListener('dragover', event => {
 });
 
 document.addEventListener('drop', async event => {
+    if (dragSection) {
+        const drop = sectionDropTargetAt(event);
+        clearDropMarker();
+        const moving = dragSection;
+        dragSection = null;
+        state.dragging = false;
+        if (!drop)
+            return;
+        event.preventDefault();
+        const order = state.sectionOrder.filter(c => c !== moving);
+        order.splice(order.indexOf(drop.category) + (drop.before ? 0 : 1), 0, moving);
+        await saveSectionOrder(order);
+        flushPendingRefresh();
+        return;
+    }
     if (dragGroup) {
         const drop = groupDropTargetAt(event);
         clearDropMarker();
@@ -1660,6 +1795,8 @@ async function moveItems(items, section, index) {
             if (index >= 0)
                 index += tabs.length;
         }
+        for (const link of items.filter(item => item.kind === 'link'))
+            await browser.tabs.create({ url: link.url, windowId: target.windowId, index: index >= 0 ? index++ : undefined, active: false }).catch(() => {});
         if (saved.length) {
             await browser.runtime.sendMessage({ type: 'mirrorOpenBookmarks', bookmarkIds: saved.map(b => b.id), windowId: target.windowId, index });
             for (const item of saved)
