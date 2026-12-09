@@ -14,6 +14,18 @@ import { parseTitleJSON } from './background/stash.prop.js';
 
 const META_KEYS = ['stashed', 'until', 'woke', 'note', 'unnamed'];
 export const NOTE_MAX = 200;
+export const MAX_DAYS = 365;
+
+/**
+ * A keep-time setting in days: a whole number from 0 (never / until emptied) to 365.
+ * @param {any} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+export function clampDays(value, fallback) {
+    const days = Math.round(+value);
+    return Number.isFinite(days) && value !== '' && value !== null ? Math.min(MAX_DAYS, Math.max(0, days)) : fallback;
+}
 
 /**
  * @param {string} name

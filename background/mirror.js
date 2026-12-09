@@ -18,7 +18,7 @@ import { deplaceholderize } from './action.auto.js';
 import * as Action from './action.js';
 import completeUpdate from './update.js';
 import * as History from './history.js';
-import { folderTitle, parseFolderTitle } from '../sessions.js';
+import { folderTitle, parseFolderTitle, clampDays } from '../sessions.js';
 export { folderTitle, parseFolderTitle };
 
 /** @import { WindowId, BNodeId, BNode, Tab, Window } from '../types.js' */
@@ -667,6 +667,7 @@ export async function stash(windowId, { until, note } = {}) {
             await browser.windows.create({});
         ownRemovals.add(windowId);
         await browser.windows.remove(windowId);
+        await History.markClosed(lsid); // Its time under Stashed starts now
         if (until)
             scheduleSnooze(folder.id, until);
         console.info(`Mirror: stashed window ${windowId} into folder ${folder.id}`);
@@ -695,8 +696,7 @@ export async function setStashed(folderId, stashed, { until, note } = {}) {
     await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, stashed, woke: false, until: until ?? meta.until, note: note ?? meta.note, unnamed: stashed ? false : meta.unnamed }) });
     if (stashed && until)
         scheduleSnooze(folderId, until);
-    if (!stashed)
-        await History.markClosed(lsid); // Its time under Closed starts now
+    await History.markClosed(lsid); // Its time under Closed or Stashed starts now
 }
 
 /**
@@ -1187,8 +1187,7 @@ export async function keepLoose(id, name, { stashed = false, until, note } = {})
     await History.createBookmarks(entry.children, folder.id);
     if (stashed && until)
         scheduleSnooze(folder.id, until);
-    else if (!stashed)
-        await History.markClosed(lsid);
+    await History.markClosed(lsid);
     return folder;
 }
 
@@ -1236,11 +1235,13 @@ async function dropRestoredUnnamed() {
 }
 
 /**
- * Closed (not stashed) windows unused for longer than the "closed_expire_days" setting move to the Recycle bin.
+ * Closed windows unused for longer than the "closed_expire_days" setting, and stashed windows kept longer than
+ * "stashed_expire_days" (0 = never, the default), move to the Recycle bin. Snoozed stashes wait until they're back.
  * @returns {Promise<number>} How many expired
  */
 export async function expireClosed() {
-    const days = await Storage.getValue('closed_expire_days');
+    const days = clampDays(await Storage.getValue('closed_expire_days'), 14);
+    const stashDays = clampDays(await Storage.getValue('stashed_expire_days'), 0);
     const deviceFolderId = await getDeviceFolderId();
     const [folders, openLsids, times] = await Promise.all([
         browser.bookmarks.getChildren(deviceFolderId),
@@ -1253,14 +1254,15 @@ export async function expireClosed() {
     for (const folder of folders) {
         if (folder.url)
             continue;
-        const [name, lsid, stashed] = parseFolderTitle(folder.title);
-        if (!lsid || stashed || openLsids.has(lsid))
+        const [name, lsid, stashed, meta] = parseFolderTitle(folder.title);
+        if (!lsid || openLsids.has(lsid))
             continue;
         seen.add(lsid);
-        if (!times[lsid]) { // First time seen closed (e.g. older folders, set-up imports): the clock starts now
+        const limit = stashed ? (meta.until > now ? 0 : stashDays) : days;
+        if (!times[lsid]) { // First time seen closed or stashed (e.g. older folders, set-up imports): the clock starts now
             times[lsid] = now;
             changed = true;
-        } else if (days > 0 && now - times[lsid] > days * 86400000) {
+        } else if (limit > 0 && now - times[lsid] > limit * 86400000) {
             await History.deleteFolder(folder.id, name);
             delete times[lsid];
             changed = true;
@@ -1278,7 +1280,7 @@ export async function expireClosed() {
                 expired++;
             }
     if (expired)
-        console.info(`Mirror: ${expired} closed window(s) unused for ${days} days moved to the Recycle bin`);
+        console.info(`Mirror: ${expired} expired window(s) moved to the Recycle bin`);
     return expired;
 }
 
@@ -1323,6 +1325,7 @@ export async function wake(folderId) {
         return;
     if (await Storage.getValue('snooze_action') === 'notify') {
         await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, until: undefined, woke: true }) });
+        await History.markClosed(lsid); // Back now: its time under Stashed starts again
         notify(folderId, `"${name}" is back`, meta.note ? `${meta.note}\nClick to open it.` : 'Its snooze is over. Click to open it.');
     } else {
         await reopen([folderId]);

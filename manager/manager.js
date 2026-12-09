@@ -94,6 +94,7 @@ const state = {
     /** @type {Section[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed', 'bin'],
     /** Unnamed closed windows, kept on this device (not in bookmarks). @type {import('../background/history.js').LooseWindow[]} */ loose: [],
     /** The Recycle bin keeps windows this many days (0 = until emptied). */ binDays: 30,
+    /** Stashed windows go to the Recycle bin after this many days (0 = never). */ stashDays: 0,
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
 /** @type {Map<string, Group>} */ let groupsByKey = new Map();
@@ -117,6 +118,7 @@ async function load() {
     state.expireDays = closed?.days ?? 14;
     state.loose = closed?.loose ?? [];
     state.binDays = closed?.binDays ?? 30;
+    state.stashDays = closed?.stashDays ?? 0;
     state.sectionOrder = cleanSectionOrder(section_order);
 
     const windowValues = await Promise.all(windows.map(async window => ({
@@ -434,7 +436,7 @@ const EMPTY_TEXT = { open: 'No open windows', stashed: 'Nothing stashed. Stash a
  */
 function listHeading(category, heading, lead) {
     const hint = category === 'closed' ? (state.expireDays > 0 ? `Closed windows are kept for ${state.expireDays} days after you last use them, then go to the Recycle bin.` : 'Closed windows are kept until you delete them.')
-        : category === 'stashed' ? 'Windows you put away on purpose. They stay until you delete them; a snoozed one comes back by itself.'
+        : category === 'stashed' ? (state.stashDays > 0 ? `Windows you put away on purpose, kept ${state.stashDays} days after you stash them; a snoozed one comes back by itself.` : 'Windows you put away on purpose. They stay until you delete them; a snoozed one comes back by itself.')
         : category === 'bin' ? (state.binDays > 0 ? `Deleted and expired windows, kept ${state.binDays} days.` : 'Deleted and expired windows, kept until you empty the bin.') : null;
     const $order = h('button', { type: 'button', class: 'secOrder', title: 'Change the order of the lists (or drag a heading)', 'aria-label': 'Change the order of the lists', text: '⇅' });
     $order.addEventListener('click', event => { event.stopPropagation(); sectionOrderDialog(); });
@@ -592,10 +594,11 @@ function groupHeader(group, { nav, title, expanded } = {}) {
 function expiresIn(group) {
     if (group.loose)
         return state.expireDays > 0 ? state.expireDays - (Date.now() - group.loose.time) / 86400000 : null;
-    if (group.open || group.stashed || !group.ownFolder || !group.lsid || !(state.expireDays > 0))
+    const days = group.stashed ? (group.meta.until > Date.now() ? 0 : state.stashDays) : state.expireDays;
+    if (group.open || !group.ownFolder || !group.lsid || !(days > 0))
         return null;
     const closedAt = state.closedTimes[group.lsid];
-    return closedAt ? state.expireDays - (Date.now() - closedAt) / 86400000 : state.expireDays;
+    return closedAt ? days - (Date.now() - closedAt) / 86400000 : days;
 }
 
 /**

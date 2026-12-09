@@ -711,6 +711,30 @@ await test('closed windows unused for the set number of days go to the Recycle b
     await Mirror2.setStashed(old2.id, true);
 });
 
+await test('stashed windows can expire too (off by default); snoozed ones wait; days are capped at 365', async () => {
+    const st = await bookmarks.create({ parentId: device().id, title: 'Long stash {"lsid":"longst0001","stashed":true}' });
+    const sn = await bookmarks.create({ parentId: device().id, title: `Snoozed stash {"lsid":"snzst00001","stashed":true,"until":${Date.now() + 86400000}}` });
+    await Mirror2.expireClosed();
+    const times = await History.getClosedTimes();
+    times.longst0001 = times.snzst00001 = Date.now() - 50 * 86400000;
+    await History.setClosedTimes(times);
+    await Mirror2.expireClosed();
+    assert.ok(B.nodes.has(st.id), 'never by default');
+    await browser.storage.session.set({ stashed_expire_days: 30 });
+    await Mirror2.expireClosed();
+    assert.equal(B.nodes.has(st.id), false, 'expired after 30 days');
+    assert.ok(B.nodes.has(sn.id), 'snoozed: waits until it is back');
+    // Over 365 is treated as 365
+    const old = await bookmarks.create({ parentId: device().id, title: 'Very old {"lsid":"veryold001"}' });
+    await Mirror2.expireClosed();
+    await History.setClosedTimes({ ...(await History.getClosedTimes()), veryold001: Date.now() - 400 * 86400000 });
+    await browser.storage.session.set({ closed_expire_days: 5000 });
+    await Mirror2.expireClosed();
+    assert.equal(B.nodes.has(old.id), false);
+    await browser.storage.session.set({ closed_expire_days: 14, stashed_expire_days: 0 });
+    await Mirror2.setStashInfo(sn.id, { until: 0 });
+});
+
 await test('stashes keep a note and a snooze; when it ends the window reopens, or is marked', async () => {
     const f = await bookmarks.create({ parentId: device().id, title: 'Trip plans {"lsid":"snooze0001","stashed":true}' });
     await bookmarks.create({ parentId: f.id, title: 'Flights', url: 'https://flights.example/' });

@@ -10,6 +10,7 @@ Stored in local storage under keys starting with "ls:", which `Storage.init()` l
 */
 
 import * as Storage from '../storage.js';
+import { clampDays } from '../sessions.js';
 
 /** @import { BNodeId, BNode } from '../types.js' */
 
@@ -141,7 +142,7 @@ export async function deleteFolder(folderId, name) {
  * @returns {Promise<DeletedWindow[]>} Newest first
  */
 export async function getTrash() {
-    const [stored, days] = await Promise.all([browser.storage.local.get(TRASH_KEY), Storage.getValue('trash_keep_days')]);
+    const [stored, days] = await Promise.all([browser.storage.local.get(TRASH_KEY), Storage.getValue('trash_keep_days').then(d => clampDays(d, 30))]);
     const trash = stored[TRASH_KEY];
     const keepMs = days > 0 ? days * 86400000 : Infinity; // 0: until emptied
     return Array.isArray(trash) ? trash.filter(entry => Date.now() - entry.time < keepMs) : [];

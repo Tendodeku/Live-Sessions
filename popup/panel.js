@@ -83,6 +83,7 @@ async function load() {
     ]);
     const closedTimes = closed?.times ?? {};
     state.expireDays = closed?.days ?? 14;
+    const stashDays = closed?.stashDays ?? 0;
     if (Array.isArray(section_order))
         state.sectionOrder = [...section_order, ...['open', 'imported', 'stashed', 'closed', 'bin'].filter(c => !section_order.includes(c))];
     const values = await Promise.all(windows.map(async w => ({
@@ -131,7 +132,8 @@ async function load() {
             const haystack = [name, meta.note, ...bookmarks.flatMap(b => [b.title, b.url])].map(text => (text ?? '').toLowerCase());
             if (isOwn) {
                 const closedAt = closedTimes[lsid];
-                const daysLeft = stashed || !(state.expireDays > 0) ? null : state.expireDays - (closedAt ? (Date.now() - closedAt) / 86400000 : 0);
+                const limit = stashed ? (meta.until > Date.now() ? 0 : stashDays) : state.expireDays;
+                const daysLeft = limit > 0 ? limit - (closedAt ? (Date.now() - closedAt) / 86400000 : 0) : null;
                 if (!openLsids.has(lsid))
                     saved.push({ kind: 'saved', name, count: bookmarks.length, folderIds: [folder.id], stashed, meta, daysLeft, haystack, time: folder.dateGroupModified ?? 0 });
             } else if (!openNames.has(name.toLowerCase())) {

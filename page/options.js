@@ -244,6 +244,10 @@ async function onFieldChanged({ target: $field }) {
     const fieldName = $field.name;
 
     // Before save
+    if ($field.classList.contains('days')) { // Whole days, 0-365
+        const days = Math.round(+$field.value);
+        $field.value = String(Number.isFinite(days) && $field.value !== '' ? Math.min(365, Math.max(0, days)) : +($field.dataset.default ?? 0));
+    }
     switch (fieldName) {
         case 'badge_regex':
             if (!validateRegex($field))

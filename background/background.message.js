@@ -9,6 +9,7 @@ import * as Winfo from './winfo.js';
 import completeUpdate from './update.js';
 
 import * as Storage from '../storage.js';
+import { clampDays } from '../sessions.js';
 import * as Name from '../name.js';
 
 /** @import { WindowId, BNode, WInfo, PopupInitMessage, ActionRequest, StashFolder, ChromeComponentName, ExtensionId, UpdateSource } from '../types.js' */
@@ -222,8 +223,8 @@ const INTERNAL = {
 
     /** When each closed window was closed, and after how many days unused ones expire. */
     async historyClosedTimes() {
-        const [times, days, loose, binDays] = await Promise.all([History.getClosedTimes(), Storage.getValue('closed_expire_days'), History.getLoose(), Storage.getValue('trash_keep_days')]);
-        return { times, days, loose, binDays };
+        const [times, days, stashDays, loose, binDays] = await Promise.all([History.getClosedTimes(), Storage.getValue('closed_expire_days'), Storage.getValue('stashed_expire_days'), History.getLoose(), Storage.getValue('trash_keep_days')]);
+        return { times, days: clampDays(days, 14), stashDays: clampDays(stashDays, 0), loose, binDays: clampDays(binDays, 30) };
     },
 
     /** Unnamed closed windows (kept in local storage, not bookmarks). @param {{ id: string }} request */
