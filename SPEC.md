@@ -60,6 +60,17 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - Saved tabs have no favicon (Firefox doesn't expose bookmark icons to extensions); a letter badge is shown instead.
   - Visual check: `tests/manager.harness.html` renders the manager with a fake browser API (serve the repo over http).
 
+### Panel features in the manager, stash, window order (2026-12-08)
+- User decisions: everything the toolbar panel does should also be in the manager; windows can be dragged into order and sorted (name, modified, etc.). **Stash = close + archive**: stashing saves the window, closes it, and lists it under a separate **Stashed** heading (not mixed with windows that were simply closed).
+- Claude's decisions:
+  - Stash marks the window's own folder title `{"lsid":"…","stashed":true}`, so it syncs. Reopening clears the mark (the next sync rewrites the title). Stash first does a final forced sync while other syncs of that window are frozen. If it's the last window, a new empty window opens first so Firefox doesn't quit. Private windows can't be stashed; an unnamed window is named first (prompt).
+  - Closed windows can be moved between Closed and Stashed (this device's folders only). A window only on other devices counts as stashed if every device stashed it.
+  - The panel's stash button now uses this stash for named windows (or windows named in the panel). Winger's old Stashed Windows folder is still used for unnamed windows when Winger's stash setting is on. BEHAVIOR CHANGE.
+  - Window header: Go / Open stay as buttons; everything else is in a ⋯ menu (also right-click): rename, stash, new tab, close window (asks only if the window is unnamed or private, since it isn't saved), move selected tabs here, open with every device's tabs, move to Closed/Stashed, delete.
+  - Top bar: + Window (and + Private when allowed in private windows), with an optional name; Sort (My order, Name, Recently used, Most tabs); Full page/Sidebar; Settings; Help. When tabs are selected a bar offers To new window / Close / Clear.
+  - Window order: drag a window header within its heading (Open, Closed, Stashed). Dragging switches Sort to "My order", starting from the order on screen. Order and sort are remembered per computer (localStorage), keyed by the window's lsid so they survive restarts; new windows go at the end. "Recently used" = last tab access for open windows, last folder change for closed ones.
+  - Not brought over from the panel: slash commands (/extractname etc.) and Winger's old stash folders view. Send/bring are covered by drag and drop and "Move selected tabs here".
+
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
 - Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.
