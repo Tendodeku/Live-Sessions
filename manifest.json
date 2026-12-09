@@ -4,8 +4,8 @@
   "description": "Live window manager: name windows, switch between them, and keep them saved as bookmarks. Based on Winger.",
   "version": "2.13.0",
   "icons": {
-    "48": "icons/winger.svg",
-    "96": "icons/winger.svg"
+    "48": "icons/live-sessions.svg",
+    "96": "icons/live-sessions.svg"
   },
   "permissions": [
     "alarms",
@@ -23,8 +23,8 @@
   },
   "browser_action": {
     "default_icon": {
-      "48": "icons/winger.svg",
-      "96": "icons/winger.svg"
+      "48": "icons/live-sessions.svg",
+      "96": "icons/live-sessions.svg"
     },
     "default_popup": "popup/popup.html",
     "browser_style": true
@@ -32,7 +32,7 @@
   "sidebar_action": {
     "default_panel": "manager/manager.html",
     "default_title": "Live Sessions",
-    "default_icon": "icons/winger.svg",
+    "default_icon": "icons/live-sessions.svg",
     "open_at_install": false
   },
   "options_ui": {
