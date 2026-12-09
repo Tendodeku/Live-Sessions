@@ -2,738 +2,271 @@
 <html>
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <script src="../theme.js" type="module"></script>
     <title>Live Sessions Help</title>
     <link rel="icon" type="image/svg" href="../icons/winger.svg">
     <link rel="stylesheet" href="../base.css">
-    <link rel="stylesheet" href="help.mockpopup.css">
     <link rel="stylesheet" href="help.css">
     <script src="help.js" type="module" defer></script>
   </head>
   <body>
 
-    <header class="topTools">
-      <button class="themeBtn" title="Temporarily toggle light/dark theme"></button>
-      <button type="button" class="settingsBtn px1">Live Sessions Settings</button>
+    <header class="topbar">
+      <a class="brand" href="#intro"><img src="../icons/winger.svg" width="24" height="24" alt=""> Live Sessions</a>
+      <nav class="toc" aria-label="Sections">
+        <a href="#start">Get started</a>
+        <a href="#manager">Tab manager</a>
+        <a href="#saving">Saving &amp; sync</a>
+        <a href="#panel">Panel</a>
+        <a href="#name">Names</a>
+        <a href="#shortcuts">Shortcuts</a>
+      </nav>
+      <span class="topbar-buttons">
+        <button type="button" class="themeBtn" title="Temporarily switch between light and dark"></button>
+        <button type="button" class="settingsBtn">Settings</button>
+      </span>
     </header>
-    <header class="center mb2">
-      <img src="../icons/winger.svg" width="50" alt="Live Sessions icon">
-      <h1>
-        <span style="font-size: 2.5rem; font-weight: normal"><b>Live Sessions</b>: A live window manager</span>
-        <br><b>A Comprehensive Guide</b>
-      </h1>
-      <p>Last updated for v2.13.0 (15 Sept 2026)
-        <br><label><input type="checkbox" id="open_help_on_update"> Show this page after every non-patch release</label>
-        <br>Based on <a href="https://github.com/l10nelw/winger" target="_blank">Winger</a> by Lionel W, licensed under GPL-3.0.
-        <br>Most of this guide still describes Winger and will be rewritten.
-      </p>
-    </header>
 
-    <article id="intro" class="center mx mb5" style="max-width: 730px">
-      <p>Winger helps you manage multiple browser windows, no matter how many. With Winger you can
-        <span class="nowrap"><a href="#name">name</a> them</span>,
-        <span class="nowrap"><a href="#find">find/filter</a> them</span>,
-        <span class="nowrap"><a href="#basic">switch</a> between them</span>,
-        <span class="nowrap"><a href="#basic">move tabs</a> between them</span>,
-        <span class="nowrap"><a href="#stash">stash</a> them away</span>,
-        <span class="nowrap">and more</span>.
-        <br>Also:
-        <a class="nowrap" href="#slash">Slash (/) commands</a> |
-        <a class="nowrap" href="#menu">Send to Window menu</a> |
-        <a class="nowrap" href="#feedback">Feedback/Support</a>
-      </p>
-      <p>
-      </p>
-    </article>
+    <main>
 
-    <details class="bordered-box mb5">
-      <summary class="center">
-        <h2 class="inline-block m0">First things first...</h2>
-      </summary>
-      <article class="mb2">
-        <h3>Your browser settings</h3>
-        <p>In order for your windows and their names to persist across browser restarts: in Firefox <cite>Preferences</cite>, enable <cite>Open previous windows and tabs</cite>.</pß>
-      </article>
-      <article class="mb2 grid children-mb1 js-cmdOnMac">
-        <h3 class="gcol-span3">💡 Some basics/tips for working with tabs and windows</h3>
-        <h4 class="gcol-span3 bulleted">Select multiple tabs</h4>
-        <div class="gcol-span3 bordered-left pl1 mx1 children-m0">
-          <p><kbd>Ctrl</kbd>+click on each tab you want to select, one by one</p>
-          <p><kbd>Shift</kbd>+click on a tab to select all the tabs between it and the currently focused tab, inclusive</p>
-        </div>
-        <h4 class="gcol-span3 bulleted">Create a window</h4>
-        <div class="bordered-left lastchild-mb0 pl1 mx1 children-m0">
-          <p><kbd>Ctrl</kbd>+<kbd>N</kbd> to open a new window</p>
-          <p><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to open a new private window</p>
-        </div>
-        <div class="bordered-left lastchild-mb0 pl1 mx1">
-          <p>Tear off tabs: With your pointer, drag-and-drop a tab off the tabstrip to create a new window with it</p>
-        </div>
-        <div class="bordered-left lastchild-mb0 pl1 mx1 children-m0">
-          <p><kbd>Shift</kbd>+click a link to open it in a new window</p>
-          <p>(<kbd>Ctrl</kbd>+click or middle-click opens it in a new tab)</p>
-        </div>
-        <h4 class="gcol-span3 bulleted">Minimize a window</h4>
-        <div class="bordered-left lastchild-mb0 pl1 mx1">
-          <p class="children-m0">Click the minimize button (<kbd>_</kbd>, <kbd>-</kbd>, <kbd>▼</kbd>, etc. depending on OS) at the top of a window</p>
-        </div>
-        <div class="bordered-left lastchild-mb0 pl1 mx1 children-m0 gcol-span2">
-          <p>Windows and Linux: <kbd>Alt</kbd>+<kbd>Space</kbd> <kbd>N</kbd></p>
-          <p>MacOS: <kbd>Cmd</kbd>+<kbd>M</kbd></p>
-          <p>Windows: <kbd>Win</kbd>+<kbd>▼Down</kbd> to restore a maximized window or minimize a restored window</p>
-        </div>
-        <h4 class="gcol-span3 bulleted">Close a window <span class="fw-normal">(Not the same as quitting the browser, which closes all windows)</span></h4>
-        <div class="bordered-left lastchild-mb0 pl1 mx1">
-          <p>Click the <kbd>&times;</kbd> button at the top of a window</p>
-        </div>
-        <div class="bordered-left lastchild-mb0 pl1 mx1 children-m0">
-          <p><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> to close the current browser window</p>
-          <p>(<kbd>Ctrl</kbd>+<kbd>W</kbd> closes the selected tabs)</p>
-        </div>
-        <div class="bordered-left lastchild-mb0 pl1 mx1">
-          Common Windows and Linux shortcuts to close a window:
-          <ul class="pt-0">
-            <li><kbd>Alt</kbd>+<kbd>F4</kbd></li>
-            <li><kbd>Alt</kbd>+<kbd>Space</kbd> <kbd>C</kbd></li>
-          </ul>
-        </div>
-      </article>
-    </details>
-
-    <article id="panel" class="mb5">
-      <h2 class="center">The Winger panel</h2>
-      <section class="mediaObject">
-        <figure class="actionBtn"><img src="../icons/winger.svg" alt="Winger icon"></figure>
-        <div class="mb1">
-          <p>Click on the Winger button on your browser toolbar, or press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span>, to open Winger's pop-up panel.</p>
-          <ul class="mx1" style="list-style-type: '💡 '">
-            <li>You can always check what the keyboard shortcut is by hovering your pointer over the Winger button.</li>
-            <li>If you don't see it on your browser toolbar, click on the 🧩 Extensions button, look for Winger, right-click it and choose <cite>Pin to Toolbar</cite>.</li>
-            <li>You can move browser toolbar buttons onto the tabstrip &ndash; a reasonable spot for tab/window-related buttons! To be able to move buttons around, right-click the toolbar and click <cite>Customize Toolbar</cite>.</li>
-          </ul>
-        </div>
-      </section>
-      <section class="row mb1">
-        <div class="col w100 mr1">
-          <p>Every window is represented by a <strong>row</strong>, showing either its window title or name, and its tab count.</p>
-          <ul>
-            <li>The window <strong>title</strong> (which mainly consists of the current tab title) is shown by default. If desired, it can be replaced with a given <strong><a href="#name">name</a></strong>: a unique, persistent identifier you can assign to a window.</li>
-          </ul>
-          <p>The top row represents the currently focused window (<strong>current window</strong>).</p>
-          <p>Just below it is the panel <strong><a href="#omnibox">omnibox</a></strong>.</p>
-          <p>If there are <strong>other windows</strong>, they are listed below the omnibox, ordered from most recently to least recently focused, with minimized windows grouped together.</p>
-          </ol>
-          <p>At the bottom is the <strong>status bar</strong> showing the total number of open windows and tabs, and the <strong>help button</strong>.</p>
-          <p>You can interact with the panel by keyboard:</p>
-          <ul>
-            <li><kbd>▼Down</kbd>, <kbd>▲Up</kbd>, <kbd>▶︎Right</kbd> and <kbd>◀︎Left</kbd> to navigate the panel.</li>
-            <li><kbd>Enter</kbd> to "click" a targeted item.</li>
-          </ul>
-        </div>
-        <div class="col">
-          <figure class="popup popup-rounded mb1" role="img" aria-label="Winger panel">
-            <header class="popup-row">
-              <span class="popup-btn"></span><span class="popup-btn"></span>
-              <strong class="popup-name muted">Re: Next week update ...</strong><small class="popup-tabCount">20</small>
-              <span class="popup-btn stash"></span>
-            </header>
-            <div class="popup-omnibox focused"></div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name muted">Invoice DA00042 Client A...</span><small class="popup-tabCount">13</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name muted">Shopping cart (2 items)</span><small class="popup-tabCount">7</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name muted">Firefox View</span><small class="popup-tabCount">5</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-heading"><hr><header>Minimized</header></div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name muted">Compost - Wikipedia</span><small class="popup-tabCount">8</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name muted">Winger - A Window Manag...</span><small class="popup-tabCount">2</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <footer class="popup-row muted no-border">
-              <div class="popup-status"># windows / # tabs</div>
-              <span class="popup-tool help"></span>
-            </footer>
-          </figure>
-        </div>
-      </section>
-
-    </article>
-
-    <article id="basic" class="mb5">
-      <h2 class="center">Basic actions</h2>
-      <div class="row equal-col mb2">
-        <section class="col mx1">
-          <h3>Switch to window</h3>
-          <figure class="popup mb1" role="img" aria-label="A window row">
-            <div class="popup-row">
-              <span class="popup-name muted">shopping</span><small class="popup-tabCount">20</small>
-            </div>
-          </figure>
-          <p>Click on a row, or press <kbd>Enter</kbd> on a targeted row, to <strong>switch</strong> to that window.</p>
-        </section>
-        <section class="col mx1">
-          <h3>Send tab</h3>
-          <div class="mediaObject">
-            <figure class="actionBtn"><img src="../icons/send.svg" alt=""></figure>
-            <p>The <strong>send</strong> button "sends" the selected tabs (and tab groups, if all members are selected) to the destination window without leaving the current window.</p>
-          </div>
-          <p><kbd>Ctrl</kbd>+<strong>switch</strong> becomes a <strong>send</strong>. Thus, you can also <kbd>Ctrl</kbd>+click or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on a row to send tabs to that window.</p>
-        </section>
-        <section class="col mx1">
-          <h3>Bring tab</h3>
-          <div class="mediaObject">
-            <figure class="actionBtn"><img src="../icons/bring.svg" alt=""></figure>
-            <p>The <strong>bring</strong> button switches to the destination window while "bringing" the selected tabs along (and tab groups, if all members are selected). Essentially <em>switch</em> and <em>send</em> combined.</p>
-          </div>
-          <p><kbd>Shift</kbd>+<strong>switch</strong> becomes a <strong>bring</strong>. Thus, you can also <kbd>Shift</kbd>+click or <kbd>Shift</kbd>+<kbd>Enter</kbd> on a row to bring tabs to that window.</p>
-        </section>
-      </div>
-      <div class="row equal-col mb2">
-        <div class="col mx1">
-          <section id="switch-shortcuts">
-            <h3>Quick switch shortcuts</h3>
-            <p>Keyboard shortcuts <span data-shortcut="switch-next"><kbd>Alt</kbd>+<kbd>Q</kbd></span> and <span data-shortcut="switch-previous"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span> let you switch to the <em>next</em> and <em>previous</em> non-minimized window, in alphabetical order (prioritizing <a href="#name">named</a> windows), without needing to open the panel.</p>
-          </section>
-          <section id="private">
-            <h3>Private windows</h3>
-            <p>Winger can list, interact with, and create private windows if allowed private window access. Check your <button type="button" class="settingsBtn">Settings</button>.</p>
-            <p>Tabs technically cannot move between normal and private windows, but Winger can perform a close equivalent: <strong class="nowrap">send/bring</strong> closes the selected tabs in the current window and <strong><a href="#reopened">reopens</a></strong> them in the destination window.</p>
-            <figure class="popup" role="img" aria-label="A private window row">
-              <div class="popup-row private">
-                <span class="popup-btn send focused"></span><span class="popup-btn bring"></span>
-                <span class="popup-name muted">secret shopping</span><small class="popup-tabCount">5</small>
-              </div>
-            </figure>
-            <p>Send/bring buttons that will <strong>reopen</strong> tabs appear purple when targeted or hovered over.</p>
-          </section>
-        </div>
-        <div class="col mx1">
-          <section id="reopened">
-            <h3>Reopened tabs</h3>
-            <p>Reopened tabs are the result of sending/bringing tabs between normal and private windows, and also the result of <a href="#stash">unstashing</a>.</p>
-            <ul>
-              <li><p>By default, reopened tabs start out in an unloaded state if possible. This ensures actions remain non-intensive and instantaneous, no matter how many tabs. You can have  them always load instead via <button type="button" class="settingsBtn">Settings</button>.</p></li>
-              <li><p>Privileged URLs that Winger cannot open ("about:" pages, local files, etc) produce temporary <strong>placeholder tabs</strong>. Placeholder tabs will inform you of a manual step required to properly restore them. <a href="/page/placeholder.html?url=about:protections&title=Protections Dashboard" target="_blank">(Example)</a></p></li>
-              <li><p>Reopening preserves pinned tabs, tab groups and reader views, but <em>not</em> most other tab/page states such as tab history, scroll position and unsubmitted form data. Container tabs lose their container states in private windows.</p></li>
-            </ul>
-          </section>
-        </div>
-      </div>
-    </article>
-
-    <article id="name" class="mb5">
-      <h2 class="center">Name windows / Edit mode</h2>
-      <div class="row">
-        <div class="col mr1">
-          <section class="mb2">
-            <p>
-              To enter <strong>edit mode</strong>, click on the current window's name, or press <kbd>▲Up</kbd> <kbd>Enter</kbd> from the omnibox.
-              <ul>
-                <li><p>Alternatively, type <samp>/edit</samp> <kbd>Enter</kbd> in the omnibox to toggle edit mode on or off.</p></li>
-                <li><p>In edit mode, all <strong>name fields</strong> become targetable and editable, and most other features disabled.</p></li>
-                <li><p>Pressing <kbd>Enter</kbd> in any name field exits edit mode.</p></li>
-              </ul>
-            </p>
-            <p>Names should be unique and may not start with a forward slash (<samp>/</samp>).</p>
-            <p>A valid window name is saved when you press <kbd>Enter</kbd> in the name field, or when you de-target it (by clicking or navigating away). Invalid names, such as duplicates, are reverted upon any save attempts.</p>
-            <p>Closing the panel, by clicking outside it or by pressing <kbd>Esc</kbd>, exits edit mode without saving changes to the targeted name.</p>
-          </section>
-        </div>
-        <div class="col">
-          <figure class="popup popup-rounded edit" role="img" aria-label="Winger panel in edit mode">
-            <div class="popup-row">
-              <span class="popup-btn"></span><span class="popup-btn"></span>
-              <strong class="popup-name">work</strong><small class="popup-tabCount">20</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-omnibox"></div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name">work: Client A</span><small class="popup-tabCount">13</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name focused">J's birthday</span><small class="popup-tabCount">7</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name">gaming</span><small class="popup-tabCount">5</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-heading"><hr><header>Minimized</header></div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name">garden 🪴</span><small class="popup-tabCount">8</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name muted nameless">Winger - A Window Manag...</span><small class="popup-tabCount">2</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <footer class="popup-row muted no-border">
-              <div class="popup-status">Edit mode: Type a name then <kbd>▲</kbd> or <kbd>▼</kbd> to save, or <kbd>Enter</kbd> to save and exit</div>
-              <span class="popup-tool help"></span>
-            </footer>
-          </figure>
-        </div>
-      </div>
-      <div class="row">
-        <section id="name-usage" class="col mr1">
-          <h3>Where do names appear?</h3>
-          <p>Apart from the Winger <a href="#panel">panel</a>, window names appear in:</p>
-          <ul class="children-mb1">
-            <li>
-              the <strong>title preface</strong> (if enabled in <button type="button" class="settingsBtn">Settings</button>), which is added to the start of the <strong>window title</strong>. A title preface can include customisable <strong>decorators</strong>: a prefix and postfix. e.g.<br>
-              <em class="inline-block pl1">
-                learn<samp> - </samp> &nbsp;...<br>
-                <samp>[</samp>learn<samp>] </samp> &nbsp;...
-              </em>
-            </li>
-            <li>
-              Window titles in turn show up in:
-              <ul>
-                <li>your operating system's task manager/switcher, for example while <span class="nowrap"><kbd>Alt</kbd>+<kbd>Tab</kbd>-ing</span>.</li>
-                <li>your browser's <cite>Window</cite> menu, on some operating systems e.g. MacOS.</li>
-              </ul>
-            </li>
-            <li>the <strong>badge</strong> (if enabled in <button type="button" class="settingsBtn">Settings</button>) on the <span class="nowrap">Winger button <img src="../icons/winger.svg" height="12" alt="Winger icon"></span>, showing the first few characters.</li>
-            <li>the <strong>tooltip</strong> that appears when you hover your pointer over the <span class="nowrap">Winger button <img src="../icons/winger.svg" height="12" alt="Winger icon"></span>. </li>
-            <li><cite><a href="#menu">Send to Window</a></cite> tab and link context menus.</li>
-          </ul>
-        </section>
-        <div class="col pl1">
-          <section class="bordered-box">
-            <h3>💡 Naming tips</h3>
-            <ul class="children-mb1">
-              <li>Use shared keywords in names to help categorise related windows, e.g.<br>
-                <em class="inline-block pl1">
-                  learn<br>
-                  learn: SQL<br>
-                  learn: guitar
-                </em><br>
-                Later this can help you <a href="#find">only list a particular category</a>.
-              </li>
-              <li>
-                Similarly, you can use symbols, e.g. "!" to indicate high priority:<br>
-                <em class="inline-block pl1">
-                  jobhunt !
-                </em>
-              </li>
-              <li>
-                🔥 You can use emoji in names and decorators. Windows and MacOS have built-in emoji pickers (<kbd>Win</kbd>+<kbd>.</kbd> and <kbd>Cmd</kbd>+<kbd>Ctrl</kbd>+<kbd>Space</kbd> respectively), or you can install an emoji picker extension.
-                <ul class="mb1">
-                  <li>But best use emoji as visual flair, not in place of actual words, because you want easily typeable, <a href="#find">findable</a> names.</li>
-                </ul>
-              </li>
-              <li>
-                If you use multiple Firefox profiles, you can have different title preface decorators as a way to distinguish between windows of different profiles. e.g.<br>
-                <em class="inline-block pl1">
-                  <samp>Work {</samp>learn: SQL<samp>} </samp> &nbsp;...<br>
-                  <samp>🏡 </samp>learn: guitar<samp> ~ </samp> &nbsp;...
-                </em>
-              </li>
-              <li id="badge-tips">
-                Since the button badge can only show a few letters, <button type="button" class="settingsBtn">Settings</button> offer some ways to improve its usefulness:
-                <ul class="mb1">
-                  <li>Move all emoji in a badge to the start, if you find them helpful for identifing a window.</li>
-                  <li>
-                    Transform badge contents with a <a href="https://developer.mozilla.org/docs/Web/JavaScript/Guide/Regular_expressions" target="_blank">regular expression (regex)</a> that matches a smaller portion of it.<br>
-                    e.g. <samp>[^:]+$</samp> to show only everything after the last ":" if any.<br>
-                    e.g. <samp>\b\w</samp> with <cite>global</cite> enabled, to show only the first letter of each word.
-                  </li>
-                </ul>
-              </li>
-            </ul>
-          </section>
-        </div>
-      </div>
-    </article>
-
-    <article id="omnibox" class="mb5">
-      <h2 class="center">The omnibox</h2>
-      <div class="row">
-        <div class="col mx1">
-          <p>The omnibox is a multi-purpose, multi-talented input field that vastly accelerates operating Winger by keyboard. Here's what you can do with it:</p>
-          <section class="mb1" id="find">
-            <h3>Find/filter windows</h3>
-            <p>Looking for a window? Type its name (or otherwise its title), or part of it.</p>
-            <p>This filters the list of other windows. If your desired window hasn't risen to the top of the list, the filtered list is at least shorter and thus easier to scan visually and traverse with arrow keys.</p>
-          </section>
-        </div>
-        <div class="col">
-          <figure class="popup popup-rounded" role="img" aria-label="Winger panel filtering windows">
-            <div class="popup-row">
-              <span class="popup-btn"></span><span class="popup-btn"></span>
-              <strong class="popup-name">work</strong><small class="popup-tabCount">20</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-omnibox focused">ga</div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name">gaming</span><small class="popup-tabCount">5</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name">garden 🪴</span><small class="popup-tabCount">18</small>
-              <span class="popup-btn stash"></span>
-            </div>
-            <div class="popup-row">
-              <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-              <span class="popup-name icon plus muted">ga</span><small class="popup-tabCount nocount"></small>
-              <span class="popup-btn togglePrivate"></span>
-            </div>
-            <div hidden>
-              <div class="popup-row invisible"><small class="popup-tabCount">3</small></div>
-              <div class="popup-row invisible"><small class="popup-tabCount">7</small></div>
-              <div class="popup-row invisible"><small class="popup-tabCount">2</small></div>
-            </div>
-            <footer class="popup-row muted no-border">
-              <div class="popup-status"># windows / # tabs</div>
-              <span class="popup-tool help"></span>
-            </footer>
-          </figure>
-        </div>
-      </div>
-      <div class="row equal-col">
-        <section class="col mx1 mb1">
-          <h3><a href="#basic">Basic actions</a> on the topmost other window</h3>
-          <p>Press <kbd>Enter</kbd> to switch to the window immediately below the omnibox. (Or modify with <kbd>Ctrl</kbd>/<kbd>Shift</kbd> to send/bring, as usual.)</p>
-          <p>This saves you a <kbd>▼Down</kbd> or <kbd>Tab</kbd> keystroke for targeting it first.</p>
-          <p>Combined with filtering, this helps make Winger an efficient window switcher, like so: &nbsp;<kbd class="js-shortcut" data-shortcut="_execute_browser_action">F1</kbd> &rarr; type until the desired window is listed first &rarr; <kbd>Enter</kbd>.</p>
-        </section>
-        <section class="col mx1 mb1">
-          <h3>Open new windows</h3>
-          <p>When you type in the omnibox, a <strong>new window</strong> row also appears at the end of the list. It represents a nonexistent window, named based on what you typed, and a basic action on it will create the destination window (private window if the private button is toggled on).</p>
-          <p>Thus you can type an unused, unique enough name &ndash; which should leave only the new window row visible &ndash; and press <kbd>Enter</kbd> to open a new window by that name.</p>
-        </section>
-      </div>
-      <section id="slash" class="mx1 mb1">
-        <h3>Slash commands</h3>
-        <p>
-          Certain actions can be performed by typing one of these in the omnibox followed by <kbd>Enter</kbd>.<br>
-          Slash commands auto-complete as you type, and work if partially typed too. The other omnibox abilities don't apply when typing slash commands.
+      <!-- Intro -->
+      <section id="intro" class="hero">
+        <h1>Your windows, always saved.</h1>
+        <p class="lead">Live Sessions is a window and tab manager for Firefox. Name a window and it's kept as a bookmark folder automatically: every tab you open, close or move is saved as you go. Close it, restart Firefox, or switch computers, and it's still there.</p>
+        <ul class="pills">
+          <li>Name and switch windows</li>
+          <li>See and manage every tab</li>
+          <li>Closed windows reopen in one click</li>
+          <li>Saved as bookmarks, synced by Firefox</li>
+        </ul>
+        <p class="small muted">
+          <label><input type="checkbox" id="open_help_on_update"> Show this page after each feature update</label>
         </p>
-        <div class="row equal-col">
-          <div class="col mr1">
-            <dl class="mb2">
-              <dt><samp>/help</samp> or <samp>/h</samp> or <samp>/</samp></dt>
-              <dd class="mb1">Open this help page.</dd>
-              <dt><samp>/settings</samp> or <samp>/s</samp> or</dt>
-              <dt><samp>/options</samp> or <samp>/o</samp></dt>
-              <dd class="mb1">Open <button type="button" class="settingsBtn">Settings</button>.</dd>
-              <dt><samp>/edit</samp> or <samp>/e</samp></dt>
-              <dd class="mb1">Toggle <a href="#name">edit mode</a>.</dd>
-              <dt><samp>/name</samp> or <samp>/na</samp></dt>
-              <dd class="mb1">
-                Name the current window without entering edit mode, with a name following the command e.g. <samp>/name socials</samp>.<br>
-                Note: if the name is ommitted, the current window's name will be cleared.
-              </dd>
-              <dt><samp>/stash</samp> or <samp>/st</samp></dt>
-              <dd class="mb1">
-                <a href="#stash">Stash</a> the current window.<br>
-                <kbd>Shift</kbd>+<kbd>Enter</kbd> to prevent the window from closing.<br>
-                Available if stashing is enabled.
-              </dd>
-              <dt><samp>/viewstash</samp> or <samp>/v</samp></dt>
-              <dd class="mb1">
-                Toggle listing "stashed windows".<br>
-                Available if stashing is enabled.
-              </dd>
-            </dl>
-            <details class="bordered-box">
-              <summary><h4 class="inline-block m0">Advanced commands</h4></summary>
-              <dl>
-                <dt><samp>/extractname</samp> or <samp>/ex</samp></dt>
-                <dd class="mb1">
-                  Extract a name from the current window's title matching a <a href="https://developer.mozilla.org/docs/Web/JavaScript/Guide/Regular_expressions" target="_blank">regular expression (regex)</a>, and give the window this name. A regex pattern must follow the command. If it contains a capture group (<samp>(</samp>...<samp>)</samp>), only the captured result is used.<br>
-                  Useful for migrating names from another window-naming extension that uses title prefaces.<br>
-                  e.g. To extract <i>"Home"</i> from <i>"Home - How to DIY"</i>: <samp>/extractname .*?(?= - )</samp>, or with capture group, <samp>/extractname (.*?) - </samp>.<br>
-                  e.g. To extract <i>"july trip"</i> from <i>"[july trip] Search restaurants"</i>: <samp>/extractname (?&lt;=\[).*?(?=\])</samp>, or with capture group, <samp>/extractname \[(.*?)\]</samp>.<br>
-                </dd>
-                <dt><samp>/extractallnames</samp> or <samp>/exa</samp></dt>
-                <dd class="mb1">
-                  Like <samp>/extractname</samp> but applies the given regex to all windows at once. Use with caution!<br>
-                </dd>
-              </dl>
-            </details>
-          </div>
-          <dl class="col bordered-left pl1">
-            <dt><samp>/new</samp> or <samp>/n</samp></dt>
-            <dd class="mb1">
-              Open a new window; private if current window is private.<br>
-              Name it as well if a name follows the command e.g. <samp class="nowrap">/new Eng homework</samp>.<br>
-              <kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to invoke <samp>/pop</samp> or <samp>/kick</samp> respectively.
-            </dd>
-            <dt><samp>/pop</samp> or <samp>/p</samp></dt>
-            <dd class="mb1">
-              ("Pop" tabs out of the current window)<br>
-              <strong>Bring</strong> selected tabs to a new window; private if current window is private. Equivalent to dragging selected tabs off the tabstrip.<br>
-              Name the window as well if a name follows the command e.g. <samp class="nowrap">/pop News</samp>.
-            </dd>
-            <dt><samp>/kick</samp> or <samp>/k</samp></dt>
-            <dd class="mb1">
-              ("Kick" tabs out of the current window)<br>
-              <strong>Send</strong> selected tabs to a new window while staying on the current window; private if current window is private.<br>
-              Name the window as well if a name follows the command e.g. <samp class="nowrap">/kick read later</samp>.
-            </dd>
-            <dt><samp>/newprivate</samp> or <samp>/np</samp></dt>
-            <dt><samp>/newnormal</samp> or <samp>/nn</samp></dt>
-            <dt><samp>/popprivate</samp> or <samp>/pp</samp></dt>
-            <dt><samp>/popnormal</samp> or <samp>/pn</samp></dt>
-            <dt><samp>/kickprivate</samp> or <samp>/kp</samp></dt>
-            <dt><samp>/kicknormal</samp> or <samp>/kn</samp></dt>
-            <dd class="mb1">
-              Same as <samp>/new</samp>, <samp>/pop</samp> and <samp>/kick</samp> but explicitly specifying private or normal new window.<br>
-              Available if Winger is allowed <a href="#private">private window</a> access.
-            </dd>
-          </dl>
-        </div>
       </section>
-    </article>
 
-    <article id="menu" class="mx1-content mb5">
-      <h2 class="center">Send-to-Window menu command</h2>
-      <div class="row equal-col">
-        <div class="col">
-          <section class="mb2">
-            <h3>Tab context menu</h3>
-            <p>Right-click on a tab to get <cite>Send to <u>W</u>indow</cite> in the context menu, which shows a submenu listing all other windows. Then click on a window name/title to <strong>send</strong> the tab there. (<kbd>Shift</kbd>+click to <strong>bring</strong> instead.) This works whether or not the tab was selected.</p>
-            <p>If you right-clicked on one of multiple selected tabs, the action will apply to all of them, as you would expect.</p>
-          </section>
-        </div>
-        <div class="col">
-          <section class="mb2">
-            <h3>Link context menu</h3>
-            <p>Right-click on a link in a page to get the same <cite>Send to <u>W</u>indow</cite> menu command. Then click on a window name/title to <strong>open</strong> the link there. (<kbd>Shift</kbd>+click will also <strong>switch</strong> to the window.)</p>
-          </section>
-        </div>
-      </div>
-      <section class="bordered-box">
-        <h3>💡 What are those underlined letters?</h3>
-        <div class="row equal-col">
-          <div class="col">
-            <p>Some operating systems like Windows and Linux provide menu <em>access keys</em>, for accessibility and rapid interaction.</p>
-            <p>In an open menu (and a browser menu bar activated with <kbd>Alt</kbd>), an underlined letter indicates you can tap that key to access ("click") the menu item. (<span><kbd>Shift</kbd>+<em>key</em></span> is the <kbd>Shift</kbd>+click equivalent.)</p>
-          </div>
-          <div class="col">
-            <p>A menu item with no access key can be accessed with its first letter, if it's not already an access key for another menu item.</p>
-            <p>If a menu has multiple items sharing the same access key, it's slightly different: you may need to tap the key more than once to highlight the desired item, then confirm with <kbd>Enter</kbd> <span>(or <kbd>Shift</kbd>+<kbd>Enter</kbd>)</span>.</p>
-          </div>
-        </div>
+      <!-- Get started -->
+      <section id="start">
+        <h2>Get started</h2>
+        <ol class="steps">
+          <li>
+            <h3>Turn on session restore</h3>
+            <p>In Firefox Settings &rarr; General, turn on <strong>Open previous windows and tabs</strong>. Then your named windows come back on their own after a restart.</p>
+          </li>
+          <li>
+            <h3>Name a window</h3>
+            <p>Press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span> to open the panel, click the current window's name at the top, type a name like <samp>School</samp> and press <kbd>Enter</kbd>.</p>
+          </li>
+          <li>
+            <h3>That's it, it's saved</h3>
+            <p>From now on, that window's tabs are kept in <strong>Other Bookmarks &rarr; Live Sessions</strong>. There's nothing to save and no setting to turn on.</p>
+          </li>
+          <li>
+            <h3>Manage your tabs</h3>
+            <p>Press <span data-shortcut="_execute_sidebar_action"><kbd>F2</kbd></span> to open the tab manager in the sidebar, or click <strong>Full page</strong> in it for the big view.</p>
+          </li>
+        </ol>
       </section>
-    </article>
 
-    <article id="stash" class="mb5">
-      <h2 class="center">Stash windows</h2>
-      <section class="mb2">
-        <p>If you want to close a window to reduce clutter, but also be able to restore it later at any time, you can <strong>stash</strong> it. Stashed windows are stored as bookmark folders, which you can then <strong>unstash</strong>.</p>
-        <p>Certain window/tab properties &ndash; such as pinned tabs, tab groups, and more importantly, privacy-related ones such as private windows and containers &ndash; are also preserved in the stash, allowing a secure, virtually complete restoration.</p>
-        <p>Enable stashing in <button type="button" class="settingsBtn">Settings</button> to start using it.</p>
-      </section>
-      <div class="row equal-col mb2">
-        <section class="col mr1">
-          <h3>Stashing</h3>
-          <div class="mediaObject">
-            <figure class="actionBtn"><img src="../icons/stash.svg" alt=""></figure>
-            <p>To <strong>stash a window</strong>: in the panel, click on the window's <strong>stash</strong> button. Or type <samp>/stash</samp> <kbd>Enter</kbd> in the omnibox to stash the current window.
-              <br>The window will close and its tabs saved as bookmarks, in a new bookmark folder named after it, located in the <a href="#stash-home">stash home</a>.</p>
-          </div>
-          <ul class="children-mb1">
-            <li>For each tab, if any of the following properties are found, they are captured as a JSON-format <strong>property annotation</strong> in the new bookmark's title: pinned, tab group, muted (audio off), active (currently focused), parent-child relationship (tab opened from another tab), and container name.</li>
-            <li>A private window's private state is likewise captured in the new stash folder's title.</li>
-            <li>If a name-matching bookmarkless folder is found in the stash home, Winger will use it instead of creating a new folder.</li>
-          </ul>
-          <div class="mediaObject">
-            <figure class="actionBtn"><img src="../icons/send.svg" alt=""></figure>
-            <p>The <strong>send</strong> action available to bookmark folders (see <em>Accessing</em> section) allows you to <strong>stash the currently selected tab(s)</strong> into them.
-              <br>The tab(s) will be closed and saved as bookmark(s) in the folder.</p>
-          </div>
-        </section>
-        <section class="col pl1">
-          <h3>Accessing</h3>
-          <ul>
-            <li>
-              <p>Look in the stash home folder to find your stash folders ("stashed windows") via the usual ways to view bookmarks.
-                <br>Whether in or out of the stash home, you can right-click <em>any</em> folder or bookmark for these menu commands:
-                <br><cite><u>W</u>inger &rarr; <u>S</u>end Tab Here</cite>
-                <br><cite><u>W</u>inger &rarr; <u>U</u>nstash Folder/Bookmark</cite></p>
-            </li>
-            <li>
-              <p>To toggle displaying stash folders in the panel, type <samp>/viewstash</samp> <kbd>Enter</kbd> in the omnibox.
-                <br>When displayed, "stashed windows" are findable, renamable, can be sent tabs to, and can be unstashed. (No switching or bringing since they're not real windows.)</p>
-            <figure class="popup popup-rounded mb1" role="img" aria-label="Winger panel with stashed window">
-              <div class="popup-row">
-                <span class="popup-btn"></span><span class="popup-btn"></span>
-                <strong class="popup-name">work</strong><small class="popup-tabCount">20</small>
-                <span class="popup-btn stash"></span>
-              </div>
-              <div class="popup-omnibox focused"></div>
-              <div class="popup-row">
-                <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-                <span class="popup-name">J's birthday</span><small class="popup-tabCount">7</small>
-                <span class="popup-btn stash"></span>
-              </div>
-              <div class="popup-row">
-                <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-                <span class="popup-name">gaming</span><small class="popup-tabCount">5</small>
-                <span class="popup-btn stash"></span>
-              </div>
-              <div class="popup-heading"><hr><header>Minimized</header></div>
-              <div class="popup-row">
-                <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-                <span class="popup-name">garden 🪴</span><small class="popup-tabCount">8</small>
-                <span class="popup-btn stash"></span>
-              </div>
-              <div class="popup-row">
-                <span class="popup-btn send"></span><span class="popup-btn bring"></span>
-                <span class="popup-name muted nameless">Winger - A Window Manag...</span><small class="popup-tabCount">2</small>
-                <span class="popup-btn stash"></span>
-              </div>
-              <div class="popup-heading"><hr><header>Stashed</header></div>
-              <div class="popup-row">
-                <span class="popup-btn send"></span><span class="popup-btn invisible"></span>
-                <span class="popup-name icon folder">work: Client A</span><small class="popup-tabCount nocount">13</small>
-                <span class="popup-btn unstash"></span>
-              </div>
-              <footer class="popup-row muted no-border">
-                <div class="popup-status"># windows / # tabs</div>
-                <span class="popup-tool help"></span>
-              </footer>
-            </figure>
-            </li>
-          </ul>
+      <!-- Tab manager -->
+      <section id="manager">
+        <h2>The tab manager</h2>
+        <p>One list of every window and its tabs. Open it with <span data-shortcut="_execute_sidebar_action"><kbd>F2</kbd></span>, the <strong>☰</strong> button at the bottom of the panel, or <strong>Full page</strong> inside the sidebar.</p>
 
-        </section>
-        <section class="col pl1">
-          <h3>Unstashing</h3>
-          <div class="mediaObject">
-            <figure class="actionBtn"><img src="../icons/unstash.svg" alt=""></figure>
-            <p>To <strong>unstash a bookmark folder</strong>: right-click on it &rarr; <cite><u>W</u>inger &rarr; <u>U</u>nstash Folder</cite>. Or in the panel, click on its <strong>unstash</strong> button.
-              <br>The folder will be deleted, and an identically-named window will open and populate with the formerly-bookmarked tabs, reproduced with their properties as annotated, if any.</p>
-          </div>
-          <ul class="children-mb1">
-            <li>You can also <strong>unstash a bookmark</strong> via right-click &rarr; <cite><u>W</u>inger &rarr; <u>U</u>nstash Bookmark</cite>. It will delete and open the bookmark as a new tab in the current window.</li>
-            <li>Unstashed tabs are <a href="#reopened">reopened tabs</a>: unloaded if possible, as placeholder tabs if necessary.</li>
-            <li>When unstashing a container tab, Winger assigns a container that matches the captured container name. If no match is found, Winger will create a new container with that name to guarantee containment.</li>
-            <li>If the folder has subfolders, nothing happens to them and the folder itself is not deleted; it is only emptied of its own bookmarks.</li>
-            </li>
-          </ul>
-        </section>
-      </div>
-      <div class="row">
-        <div class="col mr1">
-          <section id="stash-home" class="mx1-content mb2">
-            <h3>Stash home</h3>
-            <p>The <strong>stash home</strong> folder is where your stash folders live in. It can be one of the three <em>root folders</em> &ndash; Bookmarks Toolbar, Bookmarks Menu, Other Bookmarks &ndash; or a user-named folder inside a root folder. You can specify it in <button type="button" class="settingsBtn">Settings</button>.</p>
-            <p>Changing the stash home location will not move existing stash folders.</p>
-            <p>If the stash home is a root folder, its last separator is considered the <strong>stash separator</strong>, which partitions stash folders (after it) from other bookmark items (before it), if any. This allows you to have statically-positioned, non-stash items coexisting with stash folders. Winger will auto-add a separator if necessary.</p>
-          </section>
-          <section class="mx1-content mb2">
-            <h3>Stash-copy / Unstash-copy</h3>
-            <p>Hold down <kbd>Shift</kbd> while invoking a stash/unstash action to make it <strong class="nowrap">non-destructive</strong>: windows/tabs being stashed are not closed, folders/bookmarks being unstashed are not deleted. This effectively lets you create "copies" of windows and tabs.</p>
-            <p>For example:</p>
+        <div class="cards">
+          <article class="card">
+            <h3>What you see</h3>
             <ul>
-              <li>Panel row: <kbd>Shift</kbd>+click <strong>unstash</strong> button</li>
-              <li>Panel omnibox: <samp>/stash</samp> <kbd>Shift</kbd>+<kbd>Enter</kbd></li>
-              <li>Bookmark context menu: <cite><u>W</u>inger</cite> &rarr; <kbd>Shift</kbd>+click <cite><u>S</u>end Tab Here</cite></li>
+              <li><strong>Open windows</strong> with their live tabs.</li>
+              <li><strong>Closed windows</strong>: windows you named and closed, ready to reopen.</li>
+              <li>Windows from your <strong>other computers</strong>, merged by name. A window only saved elsewhere is listed as <em>on Laptop</em>, for example.</li>
             </ul>
-            <p>In <button type="button" class="settingsBtn">Settings</button> you can enable a feature that allows only items <em>inside the stash home</em> to be unstashed normally, while everything else can only be unstash-copied.</p>
-          </section>
-        </div>
-        <div class="col">
-          <section class="bordered-box">
-            <h3>💡 Stash tips</h3>
+          </article>
+          <article class="card">
+            <h3>Tabs</h3>
             <ul>
-              <li><p>As a storage format for stashed windows, bookmarks are simple and transparent; they are accessible and useful independently from Winger &ndash; to you, to Firefox Sync, to other extensions, etc. &ndash; and you don't lose them if you uninstall Winger. (Note however, currently only Winger can process property annotations.)</p></li>
-              <li>
-                <p>With Firefox's bookmark syncing, you can stash windows in one profile/computer and unstash them on another &ndash; effectively moving browser windows between profiles/computers!</p>
-                <ul>
-                  <li><p>Ensure container names are unique <em>within</em> each profile/computer. Stashing captures only names of containers, so non-unique names can lead to unstashing tabs into wrong containers. However the benefit is portability <em>across</em> profiles/computers: Since a "Personal" container on one, for example, is likely used the same way as a "Personal" container on another, you should feel free to unstash "Personal" tabs anywhere.</p></li>
-                </ul>
-              </li>
-              <li>
-                <p>You are welcome to manipulate stashes like regular bookmarks and folders: add, edit, delete, reorder, and so on.</p>
-                <ul>
-                  <li><p>You can move folders in and out of the stash home to include or exclude them for display in the panel.</p></li>
-                  <li><p>Winger ignores invalid annotations. You can move a "container tab" bookmark into a "private window" folder, an "active tab" bookmark into a folder that already has one, etc... and nothing surprising will happen when unstashed (no containers in private windows, one of the bookmarks becomes the active tab, etc). You can also manually edit/add/remove annotations with little risk, if you know what you're doing.</p></li>
-                  <li><p class="js-cmdOnMac">If you deleted a bookmark or folder by accident, no worries! Go to <cite>Manage Bookmarks</cite> (via browser's <cite><u>B</u>ookmarks</cite> menu or via shortcut <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>), and press <span><kbd>Ctrl</kbd>+<kbd>Z</kbd></span> to <strong>undo</strong> the last bookmark action.</p></li>
-                </ul>
-              </li>
+              <li><strong>Click</strong> a tab to go to it. A closed window's tab opens in your current window.</li>
+              <li><strong>×</strong> closes a tab, or removes it from a closed window.</li>
+              <li><kbd class="js-cmdOnMac">Ctrl</kbd>+click or <kbd>Shift</kbd>+click to select several, then <kbd>Delete</kbd> or <strong>Close selected</strong>.</li>
+              <li><strong>Search</strong> filters every tab in every window, open or closed.</li>
             </ul>
-          </section>
+          </article>
+          <article class="card">
+            <h3>Drag and drop</h3>
+            <ul>
+              <li>Drag tabs to reorder them, or onto another window to move them.</li>
+              <li>Drop tabs on a <strong>closed</strong> window to save them there and close them.</li>
+              <li>Drag a closed window's tab into an open window to reopen it there.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Windows</h3>
+            <ul>
+              <li><strong>Go</strong> switches to an open window.</li>
+              <li><strong>Open</strong> reopens a closed window. It picks up where it left off and keeps saving to the same folder.</li>
+              <li><strong>Open all devices</strong> reopens it with the tabs from every computer.</li>
+              <li><strong>Double-click</strong> a name to rename. <strong>Delete</strong> removes a closed window (it asks first).</li>
+            </ul>
+          </article>
         </div>
+        <p class="note">Tabs saved by another computer are shown as <em>read-only</em>. You can open or copy them here, but only that computer changes its own copy. This way two computers never overwrite each other.</p>
+      </section>
+
+      <!-- Saving and sync -->
+      <section id="saving">
+        <h2>Saving &amp; sync</h2>
+        <div class="split">
+          <div>
+            <p>Every <strong>named</strong> window has its own bookmark folder, kept up to date about a second after each change:</p>
+<pre class="tree" aria-label="Bookmark folder layout">Other Bookmarks
+└─ Live Sessions
+   ├─ Desktop          <span class="muted">← this computer</span>
+   │  ├─ School {"lsid":"…"}
+   │  │  ├─ Inbox
+   │  │  └─ Essay draft
+   │  └─ Work {"lsid":"…"}
+   └─ Laptop           <span class="muted">← another computer</span>
+      └─ School {"lsid":"…"}</pre>
+            <p class="small muted">The <code>{"lsid":"…"}</code> tag is how a window finds its folder again after a restart. Please don't edit it.</p>
+          </div>
+          <div>
+            <h3>What's saved</h3>
+            <ul>
+              <li>Each tab's address and title, in order.</li>
+              <li>Pinned tabs, tab groups (name and color), muted tabs and containers, written as a small code at the end of the bookmark title.</li>
+            </ul>
+            <h3>What's not saved</h3>
+            <ul>
+              <li>Unnamed windows and <a href="#private">private windows</a>.</li>
+              <li>Empty new tab pages, back/forward history, scroll position and window size.</li>
+            </ul>
+            <h3>Safe by design</h3>
+            <ul>
+              <li><strong>Closing</strong> a window keeps its folder as it was.</li>
+              <li>At <strong>startup</strong> nothing is written until Firefox has finished restoring.</li>
+              <li><strong>Removing a window's name</strong> deletes its folder.</li>
+              <li>Bookmarks outside the Live Sessions folder are never touched.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3 id="devices">Several computers</h3>
+        <p>Turn on <strong>Firefox Sync</strong> for bookmarks on each computer. Then give each computer its own name in <button type="button" class="settingsBtn">Settings</button> &rarr; <em>Live mirroring</em>, for example <samp>Desktop</samp> and <samp>Laptop</samp>. Each computer saves into its own folder, and the tab manager shows them together.</p>
+        <p><strong>On Android</strong>, Firefox doesn't support this kind of extension, but your saved windows still sync there: open <em>Bookmarks &rarr; Other Bookmarks &rarr; Live Sessions</em> to browse and open their tabs.</p>
+      </section>
+
+      <!-- Panel -->
+      <section id="panel">
+        <h2>The quick panel</h2>
+        <p>Click the Live Sessions toolbar button or press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span>. The panel is the fast way to switch windows and move tabs. The top row is the current window, then the search box, then your other windows, most recently used first. Minimized windows are grouped at the end.</p>
+        <p class="small muted">Don't see the button? Click the 🧩 Extensions button, find Live Sessions, and choose <em>Pin to Toolbar</em>.</p>
+
+        <div id="basic" class="cards">
+          <article class="card">
+            <h3>Switch</h3>
+            <p>Click a window, or press <kbd>Enter</kbd> on it.</p>
+          </article>
+          <article class="card">
+            <h3>Send</h3>
+            <p>The send button (or <kbd class="js-cmdOnMac">Ctrl</kbd>+click) moves the selected tabs to that window and keeps you where you are.</p>
+          </article>
+          <article class="card">
+            <h3>Bring</h3>
+            <p>The bring button (or <kbd>Shift</kbd>+click) switches to that window and takes the selected tabs with you.</p>
+          </article>
+        </div>
+
+        <h3 id="omnibox">Search box</h3>
+        <ul>
+          <li>Type part of a name or title to filter windows, then press <kbd>Enter</kbd> to switch to the first match.</li>
+          <li>Type a new name and press <kbd>Enter</kbd> to open a new window with that name.</li>
+          <li>Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move through the list.</li>
+        </ul>
+
+        <h3 id="slash">Slash commands</h3>
+        <p>Type these in the search box and press <kbd>Enter</kbd>. Short forms work too.</p>
+        <table class="commands">
+          <tbody>
+            <tr><td><code>/help</code></td><td>Open this page.</td></tr>
+            <tr><td><code>/settings</code></td><td>Open Settings.</td></tr>
+            <tr><td><code>/edit</code></td><td>Turn rename mode on or off.</td></tr>
+            <tr><td><code>/name School</code></td><td>Name the current window. Leave the name empty to remove it.</td></tr>
+            <tr><td><code>/new Homework</code></td><td>Open a new window, named if you add a name.</td></tr>
+            <tr><td><code>/pop News</code></td><td>Move the selected tabs into a new window and go there.</td></tr>
+            <tr><td><code>/kick Later</code></td><td>Move the selected tabs into a new window and stay here.</td></tr>
+            <tr><td><code>/extractname <i>regex</i></code></td><td>Name the window from part of its title (<code>/extractallnames</code> does all windows).</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted">Add <code>private</code> or <code>normal</code> to choose the window type, e.g. <code>/newprivate</code>, <code>/popnormal</code>.</p>
+
+        <h3 id="switch-shortcuts">Quick switch</h3>
+        <p><span data-shortcut="switch-next"><kbd>Alt</kbd>+<kbd>Q</kbd></span> and <span data-shortcut="switch-previous"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span> switch to the next and previous window without opening the panel. Named windows come first, in alphabetical order.</p>
+
+        <h3 id="menu">Send to Window menu</h3>
+        <p>Right-click a tab, or a link on a page, and choose <strong>Send to Window</strong> to send it to another window. <kbd>Shift</kbd>+click goes there too.</p>
+      </section>
+
+      <!-- Names -->
+      <section id="name">
+        <h2>Window names</h2>
+        <ul>
+          <li>Rename in the panel: click the current window's name, or type <code>/edit</code>. Press <kbd>Enter</kbd> to save. Or double-click a name in the tab manager.</li>
+          <li>Names must be unique (a duplicate gets a number, like <samp>Work 2</samp>) and can't start with <kbd>/</kbd>.</li>
+          <li>Names can show in the <strong>window title</strong> (so you see them in <kbd>Alt</kbd>+<kbd>Tab</kbd>) and as a <strong>badge</strong> on the toolbar button. Turn these on in <button type="button" class="settingsBtn">Settings</button>.</li>
+        </ul>
+        <details id="badge-tips">
+          <summary>Naming tips</summary>
+          <ul>
+            <li>Share a word between related windows (<samp>learn: SQL</samp>, <samp>learn: guitar</samp>) so you can filter them together.</li>
+            <li>Emoji work in names, but keep real words in them so they're easy to search for.</li>
+            <li>The badge only fits a few letters. Settings can move emoji to the front or shorten the badge with a regular expression, e.g. <code>[^:]+$</code> keeps only the part after the last colon.</li>
+          </ul>
+        </details>
+      </section>
+
+      <!-- Shortcuts -->
+      <section id="shortcuts">
+        <h2>Keyboard shortcuts</h2>
+        <table class="commands">
+          <tbody>
+            <tr><td><span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span></td><td>Open the quick panel</td></tr>
+            <tr><td><span data-shortcut="_execute_sidebar_action"><kbd>F2</kbd></span></td><td>Open or close the tab manager sidebar</td></tr>
+            <tr><td><span data-shortcut="switch-next"><kbd>Alt</kbd>+<kbd>Q</kbd></span></td><td>Next window</td></tr>
+            <tr><td><span data-shortcut="switch-previous"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span></td><td>Previous window</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted">Change them in Firefox: Add-ons and themes &rarr; ⚙ &rarr; Manage Extension Shortcuts.</p>
+      </section>
+
+      <!-- More -->
+      <section id="more">
+        <h2>More</h2>
+        <details id="private">
+          <summary>Private windows</summary>
+          <p>Allow Live Sessions in private windows (Add-ons and themes &rarr; Live Sessions &rarr; <em>Run in Private Windows</em>) to list and name them. Private windows are <strong>never saved</strong> to bookmarks. Tabs can't move between private and normal windows directly; the panel's send/bring closes them in one and reopens them in the other.</p>
+        </details>
+        <details id="reopened">
+          <summary>Reopened tabs</summary>
+          <p>Tabs reopened from bookmarks start unloaded, so even big windows open instantly. You can make them load right away in <button type="button" class="settingsBtn">Settings</button>. Pages Firefox won't let extensions open (like <code>about:</code> pages or local files) open as a placeholder tab that tells you what to do.</p>
+        </details>
+        <details id="stash">
+          <summary>Stashing (from Winger)</summary>
+          <p>Winger's original stash feature is still available. Turn it on in <button type="button" class="settingsBtn">Settings</button>. Stashing closes a window and saves it to a separate <em>Stashed Windows</em> folder, and unstashing reopens it and removes the folder. You usually don't need it, because named windows are already saved and reopen from the tab manager.</p>
+        </details>
+      </section>
+
+    </main>
+
+    <footer id="feedback" class="footer">
+      <div>
+        <h2>Feedback</h2>
+        <p>Report issues and ideas on <a href="https://github.com/Tendodeku/live-sessions/issues" target="_blank">GitHub</a>.</p>
       </div>
-    </article>
-
-    <article id="tips" class="bordered-box mb5">
-      <h2 class="center">💡 Tips for managing <em>lots</em> of tabs and windows</h2>
-      <ul>
-        <li>
-          <p>Spawn as many windows as you need for more granular tab organisation!</p>
-          <ul>
-            <li><p>Divide and conquer: split up a highly-populated window into several windows, so you can focus on one set of tabs at a time. Hopefully this helps you work through them easier and close them sooner.</p></li>
-          </ul>
-        </li>
-        <li>
-          <p>If you are hunting for a browser window among several, don't bother <kbd>Alt</kbd>+<kbd>Tab</kbd>-ing endlessly. Just <a href="#find">type in the omnibox</a> the name of the window you want.</p>
-        </li>
-        <li>
-          <p>Minimize windows to "set aside for later". Winger lists them last on the panel &ndash; out of your way, so to speak.</p>
-          <ul>
-            <li><p>Wish you could "pin" windows on the panel so they stay near the top? Just minimize everything (Windows/Linux <kbd>Win</kbd>+<kbd>M</kbd>; MacOS <kbd>Cmd</kbd>+<kbd>Opt</kbd>+<kbd>M</kbd>) and then restore the few windows you want to focus on.</p></li>
-          </ul>
-        </li>
-        <li>
-          <p>If you are not ready to permanently close a window you hardly use, consider <a href="#stash">stashing</a> it.</p>
-          <ul>
-          </ul>
-        <li>
-          <p>Key to the freedom to have lots of tabs open is unloading any unused ones, which frees up memory. Firefox does this automatically; its tab unloading queue can be seen on the <a href="/page/placeholder.html?url=about:unloads&title=about:unloads" target="_blank">about:unloads</a> page. You can also manually <cite><u>U</u>nload Tabs</cite> via the tab context menu.</p>
-          <ul>
-            <li><p>Tab unload (a.k.a. discard, suspend) extensions are a popular way to wield this ability with greater control, for example if you prefer a more aggressive treatment than Firefox's (recommended with <em>lots</em> of tabs).</p></li>
-            <li><p>Winger can provide a simple treatment: unload tabs in minimized windows, including any tabs sent to them. If this suits you, enable it in <button type="button" class="settingsBtn">Settings</button>.</p></li>
-            <li><p><em>You can have too many windows</em>, even with tab unloading, because every window has a current tab that cannot be unloaded. A way around this issue is to have a blank/new/home tab as the current one for as many of your idle windows as possible.</p></li>
-          </ul>
-        </li>
-        <li>
-          <p>Winger does <em>not</em> provide tab search. Here are ways to find tabs:</p>
-          <ul>
-            <li><p>In the address bar, type <kbd>%</kbd> <kbd>Space</kbd> followed by your search terms.</p></li>
-            <li><p><cite>Firefox View</cite>. Access it via its toolbar button, or the menu bar <cite><u>T</u>ools &rarr; <u>F</u>irefox View</cite>, or the url <a href="/page/placeholder.html?url=about:firefoxview&title=Firefox View" target="_blank">about:firefoxview</a>.</p></li>
-            <li><p>Extensions like TabSearch, Tabhunter, etc.</p></li>
-          </ul>
-        </li>
-      </ul>
-    </article>
-
-    <footer id="feedback" class="row equal-col mb1">
-      <article class="col mx1">
-        <h2 class="center">Feedback</h2>
-        <p>Report issues with Live Sessions on <a href="https://github.com/Tendodeku/winger/issues" target="_blank">its GitHub page</a>.</p>
-      </article>
-      <article class="col bordered-left pl2 mx1">
-        <h2 class="center">Credits</h2>
-        <p>Live Sessions is built on <a href="https://github.com/l10nelw/winger" target="_blank">Winger</a> by Lionel W. If you find it useful, consider <a href="https://www.buymeacoffee.com/lionelw" target="_blank" class="nowrap">supporting Winger's author</a>.</p>
-      </article>
+      <div>
+        <h2>Credits</h2>
+        <p>Live Sessions is built on <a href="https://github.com/l10nelw/winger" target="_blank">Winger</a> by Lionel W, and is free software under the GPL-3.0 license. If you find it useful, consider <a href="https://www.buymeacoffee.com/lionelw" target="_blank">supporting Winger's author</a>.</p>
+      </div>
     </footer>
+
   </body>
 </html>

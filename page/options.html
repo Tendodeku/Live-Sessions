@@ -10,8 +10,8 @@
     <form>
 
       <fieldset class="flex gap">
-        <p>Changed settings should take effect immediately. You can try restarting Winger if you have any issues.</p>
-        <button type="button" id="restart"><img src="../icons/refresh.svg" width="15" height="15"> Restart Winger</button>
+        <p>Changed settings should take effect immediately. You can try restarting Live Sessions if you have any issues.</p>
+        <button type="button" id="restart"><img src="../icons/refresh.svg" width="15" height="15"> Restart Live Sessions</button>
       </fieldset>
 
       <fieldset>
@@ -31,7 +31,7 @@
 
       <fieldset>
         <legend>Name display</legend>
-        <label><input class="setting" type="checkbox" name="show_badge"> <span>Show name on Winger button
+        <label><input class="setting" type="checkbox" name="show_badge"> <span>Show name on Live Sessions button
           <br><small>Shows the first few characters of a window name in the button badge</small>
         </span></label>
         <div class="indent">
@@ -51,7 +51,7 @@
             <label><span>Postfix</span> <input class="setting center" type="text" size="3" data-enabled-by="set_title_preface" name="title_preface_postfix"></label>
           </div>
           <label><input class="setting" type="checkbox" data-enabled-by="set_title_preface" name="assert_title_preface"> <span>Re-assert on every window switch
-            <br><small>Useful if Winger's title prefaces are often disappearing or overridden
+            <br><small>Useful if Live Sessions' title prefaces are often disappearing or overridden
             <br>(You should check for and deal with any conflicting extensions if possible)</small>
           </span></label>
         </div>
@@ -76,7 +76,7 @@
       <fieldset>
         <legend>Stashing</legend>
         <label><input class="setting" type="checkbox" name="enable_stash"> <span>Enable stashing
-          <br><small>Requires permission to read and modify bookmarks. Disabling restarts Winger</small>
+          <br><small>Requires permission to read and modify bookmarks. Disabling restarts Live Sessions</small>
         </span></label>
         <div class="indent">
           <label><input class="setting" type="checkbox" data-enabled-by="enable_stash" name="show_popup_stash_btn"> <span>Show stash buttons in pop-up panel</span></label>
@@ -126,7 +126,7 @@
           <label><input class="setting" type="radio" name="theme" value="dark"> <span>Dark</span></label>
         </div>
         <label><input class="setting" type="checkbox" name="compact_popup"> <span>Compact pop-up panel</span></label>
-        <label><input class="setting" type="checkbox" name="open_help_on_update"> <span>Open Help page after every Winger update
+        <label><input class="setting" type="checkbox" name="open_help_on_update"> <span>Open Help page after every Live Sessions update
           <br><small>Excluding patch updates</small>
         </span></label>
       </fieldset>
@@ -135,8 +135,8 @@
 
       <fieldset>
         <legend>Private windows</legend>
-        <p class="private-allowed-yes" hidden>Winger detects that it can create and interact with private windows.</p>
-        <p class="private-allowed-no" hidden>Private windows are currently <strong>not</strong> accessible to Winger. As far as Winger is concerned they do not exist.</p>
+        <p class="private-allowed-yes" hidden>Live Sessions detects that it can create and interact with private windows.</p>
+        <p class="private-allowed-no" hidden>Private windows are currently <strong>not</strong> accessible to Live Sessions. As far as Live Sessions is concerned they do not exist.</p>
         <p>To change access to private windows, go to the <cite>Details</cite> tab at the top this page and choose an option for <cite>Run in Private Windows</cite>.</p>
         <small>Learn more about <a class="help" href="#private">private windows</a></small>
       </fieldset>
