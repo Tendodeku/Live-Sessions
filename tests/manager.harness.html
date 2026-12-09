@@ -108,6 +108,12 @@
                 const f = nodes.get(msg.folderId); const [, json] = f.title.match(/(\{.*\})$/); const { lsid } = JSON.parse(json);
                 f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(msg.stashed ? { lsid, stashed: true } : { lsid }); bmEv.onChanged.fire(); return;
               }
+              case 'mirrorOpenCopy': {
+                const id = Math.max(...W.map(w => w.id)) + 1;
+                const src = msg.windowId ? W.find(w => w.id === msg.windowId).tabs.map(t => [t.url, t.title]) : kids(msg.folderIds[0]).map(b => [b.url, b.title.replace(/\s*\{.*\}$/, '')]);
+                W.push({ id, incognito: false, type: 'normal', name: msg.name, lsid: msg.name ? `copy${id}` : null, tabs: src.map(([u, t]) => tab(id, u, t)) });
+                fixIdx(); changed(); return id;
+              }
               case 'managerNewWindow': {
                 const id = Math.max(...W.map(w => w.id)) + 1;
                 W.push({ id, incognito: !!msg.incognito, type: 'normal', name: msg.name, lsid: msg.name ? `new${id}` : null, tabs: [tab(id, 'about:newtab', 'New Tab', { active: true })] });

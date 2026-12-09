@@ -623,6 +623,66 @@ export async function setStashed(folderId, stashed) {
 
 
 /**
+ * Open a copy of a window in a new window: from saved folders (any device) or from an open window.
+ * The source is left untouched. With no name the copy is an ordinary unsaved window; with a name it is saved as a new window
+ * of its own (new lsid and folder).
+ * @param {Object} source
+ * @param {BNodeId[]} [source.folderIds] - Saved windows to copy (their tabs are merged, repeated URLs skipped)
+ * @param {WindowId} [source.windowId] - Open window to duplicate
+ * @param {string} [name]
+ * @returns {Promise<WindowId>}
+ */
+export async function openCopy({ folderIds, windowId: sourceWindowId }, name = '') {
+    /** @type {{ title: string, url: string }[]} */ let items = [];
+    let incognito = false;
+    if (sourceWindowId) {
+        const window = await browser.windows.get(sourceWindowId, { populate: true });
+        incognito = window.incognito;
+        const tabs = window.tabs.filter(tab => !SKIPPED_URLS.has(deplaceholderize(tab.url)));
+        await StashProp.Tab.prepare(tabs);
+        items = tabs.map(tab => {
+            delete tab.stashId; // Opener (parent) links are not copied
+            delete tab.stashParentId;
+            const url = deplaceholderize(tab.url);
+            return { url, title: StashProp.Tab.stringify(tab, '') || url };
+        });
+    } else {
+        const seen = new Set();
+        for (const folderId of folderIds ?? [])
+            for (const node of await browser.bookmarks.getChildren(folderId).catch(() => []))
+                if (node.url && !seen.has(normalizeUrl(node.url))) {
+                    seen.add(normalizeUrl(node.url));
+                    items.push(node);
+                }
+    }
+
+    const window = await browser.windows.create({ incognito });
+    const windowId = window.id;
+    reopening.add(windowId); // Don't save a half-filled window
+    try {
+        if (name) {
+            const uniqueName = (new Name.NameMap()).populate(await getOpenWindowNames()).uniquify(name);
+            await Name.save(windowId, uniqueName);
+            completeUpdate([[windowId, uniqueName]], 'user');
+        }
+        if (items.length) {
+            const discarded = !await Storage.getValue('load_reopened_tab');
+            const tabs = await openBookmarkTabs(items, windowId, { discarded });
+            if (tabs.length)
+                await browser.tabs.remove(window.tabs[0].id).catch(() => {});
+        }
+    } finally {
+        reopening.delete(windowId);
+    }
+    if (name && !incognito) {
+        await ensureLsid(windowId, (await Name.load(windowId)) || name);
+        schedule(windowId, 0);
+    }
+    console.info(`Mirror: opened a copy (${items.length} tabs) as window ${windowId}${name ? ` named "${name}"` : ''}`);
+    return windowId;
+}
+
+/**
  * Open bookmarks as tabs in a window, restoring annotated tab properties (pinned, container, group...).
  * @param {BNodeId[]} bookmarkIds
  * @param {WindowId} windowId

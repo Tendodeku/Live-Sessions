@@ -430,6 +430,7 @@ function groupMenuItems(group) {
             items.push({ label: 'Stash window', run: () => stashWindow(group) });
         if (selected.length && section)
             items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
+        items.push({ label: 'Duplicate window…', run: () => openCopy(group) });
         items.push({ label: 'New tab in window', run: () => browser.tabs.create({ windowId: group.open.id }) });
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
         return items;
@@ -438,6 +439,10 @@ function groupMenuItems(group) {
         items.push({ label: group.stashed ? 'Unstash (open window)' : 'Open window', run: () => reopen(group) });
     if (group.others.length && (group.ownFolder || group.others.length > 1))
         items.push({ label: 'Open with tabs from every device', run: () => reopen(group, true) });
+    if (group.ownFolder || group.others.length) {
+        items.push({ label: 'Open as unsaved window', run: () => openCopy(group, { ask: false }) });
+        items.push({ label: 'Open as a copy…', run: () => openCopy(group) });
+    }
     if (canRename(group))
         items.push({ label: 'Rename…', run: () => startRenameByKey(group.key) });
     if (selected.length && section)
@@ -607,6 +612,30 @@ async function reopen(group, allDevices = false) {
     showStatus(`Opening "${displayName(group)}"...`);
     await browser.runtime.sendMessage({ type: 'mirrorReopen', folderIds });
     hideStatus();
+}
+
+/**
+ * Open a copy of a window in a new window, leaving the original as it is. Without a name the copy isn't saved.
+ * @param {Group} group
+ * @param {{ ask?: boolean }} [options] - ask: prompt for an optional name
+ */
+async function openCopy(group, { ask = true } = {}) {
+    let name = '';
+    if (ask) {
+        const text = group.open
+            ? `Duplicate "${displayName(group)}" into a new window. Name the copy to keep it saved, or leave it blank for a window that isn't saved.`
+            : `Open a copy of "${displayName(group)}" in a new window. The saved window stays as it is. Name the copy to keep it saved too, or leave it blank for a window that isn't saved.`;
+        const answer = await promptDialog(text, group.open ? 'Duplicate' : 'Open copy', { placeholder: 'Leave blank: not saved' });
+        if (answer === null)
+            return;
+        name = Name.validify(answer);
+    }
+    const source = group.open
+        ? { windowId: group.open.id }
+        : { folderIds: [(group.ownFolder ?? group.others[0].folder).id] };
+    showStatus(`Opening a copy of "${displayName(group)}"…`);
+    await browser.runtime.sendMessage({ type: 'mirrorOpenCopy', ...source, name })
+        .then(hideStatus, e => showStatus(`Could not open a copy: ${e.message}`));
 }
 
 /**

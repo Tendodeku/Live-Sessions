@@ -372,5 +372,51 @@ await test('closed windows move between Closed and Stashed; other devices are re
     await assert.rejects(Mirror2.setStashed(laptopTrip.id, true), /this device/);
 });
 
+await test('opening a saved window as an unsaved copy leaves its folder alone', async () => {
+    const folder = folderNamed('Project X');
+    const titleBefore = B.nodes.get(folder.id).title;
+    const foldersBefore = windowFolders().length;
+    const windowId = await Mirror2.openCopy({ folderIds: [folder.id] });
+    assert.deepEqual(W.windows.get(windowId).tabs.map(t => t.url), ['https://x1.com/', 'https://x2.com/']);
+    assert.equal(W.values.get(windowId).givenName, undefined, 'no name');
+    assert.equal(W.values.get(windowId).lsId, undefined, 'not linked to the folder');
+    addTab(windowId, 'https://copy-only.com/');
+    await sleep(DEBOUNCE);
+    assert.equal(windowFolders().length, foldersBefore, 'no new folder');
+    assert.equal(B.nodes.get(folder.id).title, titleBefore);
+    assert.deepEqual(urlsIn(folder), ['https://x1.com/', 'https://x2.com/'], 'original unchanged');
+    closeWindow(windowId);
+    await sleep(300);
+    assert.deepEqual(urlsIn(folder), ['https://x1.com/', 'https://x2.com/']);
+});
+
+await test('duplicating an open window, named, makes a separate saved window', async () => {
+    const sourceId = W.nextWindow++;
+    addWindow({ id: sourceId, name: 'Source', urls: ['https://s1.com/', 'https://s2.com/'] });
+    browser.windows.onCreated.fire({ id: sourceId });
+    await Mirror2.onNamesUpdated([[sourceId, 'Source']]);
+    await sleep(DEBOUNCE);
+    const copyId = await Mirror2.openCopy({ windowId: sourceId }, 'Source');
+    assert.deepEqual(W.windows.get(copyId).tabs.map(t => t.url), ['https://s1.com/', 'https://s2.com/']);
+    assert.notEqual(W.values.get(copyId).givenName, 'Source', 'name made unique');
+    assert.notEqual(W.values.get(copyId).lsId, W.values.get(sourceId).lsId, 'own lsid');
+    await sleep(DEBOUNCE);
+    const copyFolder = folderNamed(W.values.get(copyId).givenName);
+    assert.deepEqual(urlsIn(copyFolder), ['https://s1.com/', 'https://s2.com/'], 'copy saved in its own folder');
+    addTab(copyId, 'https://only-in-copy.com/');
+    await sleep(DEBOUNCE);
+    assert.deepEqual(urlsIn(folderNamed('Source')), ['https://s1.com/', 'https://s2.com/'], 'source folder unchanged');
+});
+
+await test('duplicating an open window without a name makes an unsaved window', async () => {
+    const sourceId = [...W.windows.keys()].find(id => W.values.get(id)?.givenName === 'Source');
+    const foldersBefore = windowFolders().length;
+    const copyId = await Mirror2.openCopy({ windowId: sourceId });
+    assert.equal(W.windows.get(copyId).tabs.length, 2);
+    assert.equal(W.values.get(copyId).givenName, undefined);
+    await sleep(DEBOUNCE);
+    assert.equal(windowFolders().length, foldersBefore);
+});
+
 console.log(`\n${passed} tests passed`);
 process.exit(0);
