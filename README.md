@@ -7,7 +7,8 @@ Live Sessions is built on [Winger](https://github.com/l10nelw/winger) by Lionel 
 ## Features
 
 - **Named windows**: name, find and switch between windows from a quick panel (<kbd>F1</kbd>), and move tabs between them.
-- **Always saved**: every named window is mirrored to `Other Bookmarks / Live Sessions / <computer> / <window>`. There's no save button and no "live update" switch.
+- **Always saved**: every named window is mirrored to `Live Sessions / <computer> / <window>`. The Live Sessions folder starts in Other Bookmarks, but you can move it anywhere. There's no save button and no "live update" switch.
+- **Import old sessions**: drop folders from Winger, Tab Stash or anywhere into Live Sessions; they show under **Needs setup** until you name them.
 - **Recognised after restart**: a restored window reconnects to its own folder, even if two windows share a name.
 - **Tab manager** in the sidebar (<kbd>F2</kbd>) or as a full page: see every tab in every window, open and closed. Click to go to a tab, close tabs, drag them between windows, search everything, and reopen closed windows. Everything the toolbar panel does is there too: new windows, renaming, stashing, moving tabs, settings and help. Drag windows to order them, or sort by name, recent use or tab count.
 - **Copies**: open a saved or stashed window as an unsaved window, or duplicate an open window, with or without a name. The original is left alone.

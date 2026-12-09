@@ -36,7 +36,8 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - Working rule: only ask about core design choices; decide the rest and report it. (2026-12-08.)
 
 ### Phase 2 implementation decisions (made by Claude, 2026-12-08)
-- Root folder lives in **Other Bookmarks** (not the toolbar) to avoid clutter; Firefox Android shows it under Bookmarks.
+- Root folder is created in **Other Bookmarks** (not the toolbar) to avoid clutter; Firefox Android shows it under Bookmarks. The user may move it anywhere (user request): it's tracked by id, and found by title (oldest "Live Sessions" folder) if the id is lost.
+- Imported folders (user request): any folder in Live Sessions without an lsid (copied from Winger, Tab Stash, or by hand) is listed under **Needs setup** in amber. **Set up** asks for a name (Tab Stash's `saved-<date>` titles get a readable suggestion), moves the folder into this device's folder and tags it with a new lsid; bookmarks are untouched. A folder dropped directly into Live Sessions (it has bookmarks of its own) counts as one window, not a device. Opening an untagged folder in this device's folder tags it automatically. Syncing never deletes subfolders or separators inside a window folder.
 - Device name defaults to e.g. `Windows (3f9a)`; changeable in Settings > Live mirroring, which renames the device folder.
 - Window identity: random `lsid` stored via `sessions.setWindowValue('lsId')` and in the folder title annotation. Duplicate lsid among open windows -> newer window gets a new lsid.
 - Writes debounced 1 s per window and diffed (update/move/create/remove only what changed) to limit Sync traffic.
