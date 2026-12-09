@@ -1,0 +1,76 @@
+# SPEC: Firefox window and tab manager (fork of Winger)
+
+Handoff from a planning chat. Read this whole file, then read the existing code, then propose a plan for Phase 1 and wait for my OK before editing.
+
+## 1. Goal
+One extension that is a **live window manager**: named windows, the tabs inside them, kept saved as bookmarks automatically.
+
+## 2. Source projects
+| Project | Role | What I like | License |
+|---|---|---|---|
+| https://github.com/l10nelw/winger | **Base (fork)** | Naming windows, switching between live windows, names persist, bookmark stashing | GPL-3.0 |
+| https://github.com/josh-berry/tab-stash | Feature reference | Seeing tabs, stored as bookmarks | MPL-2.0 |
+| https://github.com/sienori/Tab-Session-Manager | **Design inspiration only** | Overall layout, different categories of saved items | MPL-2.0 |
+
+What I dislike about Tab Session Manager: it saves static sessions. Its live update does not recognize the same windows after I close and reopen them, and it does not store to bookmarks, which makes syncing across devices harder.
+
+License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep MPL headers on any file copied from Tab Stash and note where it came from. Do not copy Tab Session Manager's code or assets.
+
+## 3. Requirements
+- R1. Name windows, see them, switch between them (keep Winger's behaviour).
+- R2. See the tabs inside each window.
+- R3. Named windows are **always** mirrored to bookmarks. No manual save and no "turn on live update" toggle.
+- R4. After closing and reopening Firefox or a window, the window is recognised as the same one (e.g. "School").
+- R5. Closed named windows stay listed and reopen in one click.
+- R6. Saved data lives in bookmarks so Firefox Sync can carry it across devices.
+- R7. A layout inspired by Tab Session Manager.
+
+## 4. Decisions
+- Name: **Live Sessions**. (Confirmed 2026-12-08.)
+- A1. Only **named** windows are mirrored. (Confirmed 2026-12-08.)
+- A2. Desktop-only extension. Android access is through Firefox Sync's synced bookmarks, not the extension. (Pending: user asked about an Android tab-manager version; Firefox for Android has no `bookmarks` extension API.)
+
+## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
+- Plain JavaScript, Manifest V2, background page.
+- Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.
+- Stash/unstash code is in `background/stash*.js`. Reuse it where possible.
+- `bookmarks` is an optional permission.
+
+## 6. Design: live mirroring
+Each named window maps to one bookmark folder. Tab opened, closed, moved or navigated -> folder updates (debounced).
+
+Traps that must be handled:
+1. **Closing a window must not empty its folder.** Closing fires tab-removal events; freeze the folder instead (check `isWindowClosing`). Also cover quitting Firefox.
+2. **Startup must not overwrite saved data** with a half-restored window. Wait until restore has settled before syncing.
+3. **Two devices** with a "School" window must not overwrite each other. Propose a scheme (e.g. a folder per device) and explain how I would open another device's window.
+4. Duplicate window names and renames must not merge or orphan folders. Keep a stable ID, not just the name.
+5. Never delete or rewrite bookmarks outside the extension's own root folder.
+6. Private windows are never mirrored.
+7. Windows recreated by hand are new windows to Firefox. If you suggest matching by tab URLs, ask me first.
+8. Bookmarks do not keep pinned state, tab groups or containers. Tell me what would be lost and ask whether it matters.
+
+## 7. Build order
+1. Rename the extension, set a new `browser_specific_settings.gecko.id`, run it unchanged. The name must be clearly different from "Winger".
+2. Mirror named windows to bookmark folders.
+3. List closed windows from those folders and reopen in one click.
+4. Show the tabs inside each window.
+5. Full-page layout inspired by Tab Session Manager.
+
+Finish and let me test each phase before starting the next.
+
+## 8. Testing
+- Use a **separate Firefox profile** so my real bookmarks are never at risk.
+- Load through `about:debugging` -> This Firefox -> Load Temporary Add-on. A temporary add-on is removed on restart, so for restart tests (R4) use `web-ext run` with a persistent profile, or Firefox Developer Edition with a signed or unsigned install. Explain the steps to me.
+- After each phase give me a short manual test checklist, including: close one window, quit and restore Firefox, rename a window, two windows with the same name.
+
+## 9. Release
+- No public store listing. Sign as **unlisted** on addons.mozilla.org to get an `.xpi` I install on each computer.
+- Check current Mozilla requirements before signing (including the data collection declaration in the manifest).
+- Bump the version number for each signed release.
+
+## 10. How to work with me
+- Keep answers short and explain why.
+- Preserve existing Winger behaviour unless this spec changes it. Flag bug fixes as "BEHAVIOR CHANGE: bug fix".
+- Ask before changing anything that may be intentional.
+- No unrequested features; list ideas under "Suggestions".
+- I'm planning to use GitHub for history: small commits, and ask before pushing.
