@@ -17,7 +17,7 @@ Live Sessions is built on [Winger](https://github.com/l10nelw/winger) by Lionel 
 - **Recognised after restart**: a restored window reconnects to its own folder, even if two windows share a name.
 - **Tab manager** in the sidebar (<kbd>F2</kbd>) or as a full page: see every tab in every window, open and closed. Click to go to a tab, close tabs, drag them between windows, search everything, and reopen closed windows. Everything the toolbar panel does is there too: new windows, renaming, stashing, moving tabs, settings and help. Drag windows to order them, or sort by name, recent use or tab count.
 - **Copies**: open a saved or stashed window as an unsaved window, or duplicate an open window, with or without a name. The original is left alone.
-- **Stash** a window to put it away: it's saved one last time, closed, and kept under *Stashed*, separate from windows you just closed.
+- **Stashed vs Closed**: every closed window (named or not) is kept under *Closed* for 14 days after you last use it, then goes to Recently deleted. **Stash** a window to keep it for good, with an optional note, or **snooze** it until a time so it reopens by itself. Lists can be put in any order (Stashed first by default).
 - **Syncs with Firefox Sync**: each computer saves to its own folder, so computers never overwrite each other. The manager shows windows from all your computers together. On Android, browse the same folders under Bookmarks.
 - **Keeps the details**: pinned tabs, tab groups, muted tabs and containers come back when you reopen a window.
 
