@@ -29,6 +29,23 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - Name: **Live Sessions**. (Confirmed 2026-12-08.)
 - A1. Only **named** windows are mirrored. (Confirmed 2026-12-08.)
 - A2. Desktop-only extension. Android access is through Firefox Sync's synced bookmarks, not the extension. (Pending: user asked about an Android tab-manager version; Firefox for Android has no `bookmarks` extension API.)
+- D1. Keep Winger's JSON annotations in bookmark titles (pinned, muted, container, tab group, active tab). (Confirmed 2026-12-08.)
+- D2. Removing a window's name **deletes** its mirror folder. (Confirmed 2026-12-08.)
+- D3. `bookmarks` becomes a **required** permission. (Confirmed 2026-12-08.)
+- D4. **Per-device folders, merged list.** Bookmarks: `Other Bookmarks / Live Sessions / <device> / <window> {"lsid":"..."}`. Each device writes only its own folder; the UI (Phase 3+) shows one merged entry per window name. (Confirmed 2026-12-08.)
+- Working rule: only ask about core design choices; decide the rest and report it. (2026-12-08.)
+
+### Phase 2 implementation decisions (made by Claude, 2026-12-08)
+- Root folder lives in **Other Bookmarks** (not the toolbar) to avoid clutter; Firefox Android shows it under Bookmarks.
+- Device name defaults to e.g. `Windows (3f9a)`; changeable in Settings > Live mirroring, which renames the device folder.
+- Window identity: random `lsid` stored via `sessions.setWindowValue('lsId')` and in the folder title annotation. Duplicate lsid among open windows -> newer window gets a new lsid.
+- Writes debounced 1 s per window and diffed (update/move/create/remove only what changed) to limit Sync traffic.
+- Startup: no writes until no new windows/tabs for 3 s (max 30 s).
+- Closing: first tab removal with `isWindowClosing` freezes the folder; resumes after 10 s if the window didn't actually close.
+- Not saved: empty new-tab pages (`about:blank`, `about:newtab`, `about:home`), tab opener (parent) links (they change every run), back/forward history, window size/position. Switching tabs alone does not trigger a write.
+- A folder deleted by hand is recreated on the next change in that window.
+- Winger's Stash feature is left as is (separate `Stashed Windows` folder); revisit in Phase 3.
+- Automated tests: `node tests/mirror.test.mjs` (fake browser API). `web-ext-config.mjs` keeps tests and SPEC out of the package.
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.

@@ -13,12 +13,10 @@
     "cookies",
     "menus",
     "sessions",
+    "bookmarks",
     "storage",
     "tabs",
     "tabGroups"
-  ],
-  "optional_permissions": [
-    "bookmarks"
   ],
   "background": {
     "page": "background/background.html"

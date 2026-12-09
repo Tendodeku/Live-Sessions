@@ -1,5 +1,6 @@
 import * as Storage from '../storage.js';
 import * as Chrome from './chrome.js';
+import * as Mirror from './mirror.js';
 
 /** @import { ExtensionId, SubscriptionDict, UpdateSource, WindowIdNamePairs, WindowUpdatedMessage, WInfo } from '../types.js' */
 
@@ -9,6 +10,7 @@ import * as Chrome from './chrome.js';
  */
 export default function completeUpdate(nameMap, source) {
     Chrome.update(nameMap);
+    Mirror.onNamesUpdated(nameMap);
     notifySubscribers(nameMap, source);
 }
 

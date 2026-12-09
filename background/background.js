@@ -5,12 +5,15 @@ import * as Auto from './action.auto.js';
 import * as Stash from './stash.js';
 import * as SendMenu from './menu.js';
 import * as Winfo from './winfo.js';
+import * as Mirror from './mirror.js';
 import completeUpdate from './update.js';
 
 import * as Storage from '../storage.js';
 import * as Name from '../name.js';
 
 /** @import { Tab, Window, WindowId } from '../types.js' */
+
+Mirror.init();
 
 browser.windows.onCreated.addListener(onWindowCreated);
 browser.windows.onFocusChanged.addListener(onWindowFocusChanged);

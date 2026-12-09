@@ -378,7 +378,7 @@ const Parents = {
  * @param {string} title
  * @returns {[cleanedTitle: string, parseResult: Object<string, any>?]}
  */
-function parseTitleJSON(title) {
+export function parseTitleJSON(title) {
     title = title.trim();
     if (title.at(-1) !== '}')
         return [title, null];

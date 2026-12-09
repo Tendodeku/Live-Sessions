@@ -38,6 +38,8 @@ export const STORED_PROPS = {
     show_popup_stash_btn: true,
     show_popup_stashed_items: false,
 
+    mirror_device_name: '', // Set on first run, e.g. "Windows (3f9a)"
+
     theme: '',
     compact_popup: false,
     open_help_on_update: true,
@@ -47,6 +49,8 @@ export const STORED_PROPS = {
     _version: '',
     _focusedWindowId: 0,
     _subscriptions: /** @type {SubscriptionDict} */ ({}),
+    _mirror_root_id: '',
+    _mirror_device_folder_id: '',
 };
 
 /**
