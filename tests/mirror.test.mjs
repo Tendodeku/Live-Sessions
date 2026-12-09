@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 
+globalThis.HTMLInputElement ??= class {}; // name.js checks for it
+
 // ─── Fake browser ───────────────────────────────────────────────────────────
 
 const ev = () => {
@@ -43,7 +45,7 @@ const bookmarks = {
     removeTree: async id => { const n = B.nodes.get(id); const del = x => { kids(x).forEach(c => del(c.id)); B.nodes.delete(x); }; del(id); reindex(n.parentId); },
 };
 
-const W = { windows: new Map(), values: new Map(), nextTab: 1 };
+const W = { windows: new Map(), values: new Map(), nextTab: 1, nextWindow: 100, focused: null };
 const addWindow = ({ id, incognito = false, name, lsid, urls }) => {
     W.windows.set(id, { id, incognito, type: 'normal', tabs: [] });
     const vals = {};
@@ -66,9 +68,33 @@ globalThis.browser = {
     windows: {
         get: async (id, opts) => { const w = W.windows.get(id); if (!w) throw new Error('no window'); return { ...w, tabs: opts?.populate ? w.tabs.map(t => ({ ...t })) : undefined }; },
         getAll: async () => [...W.windows.values()].map(w => ({ ...w })),
+        create: async () => {
+            const id = W.nextWindow++;
+            addWindow({ id, urls: ['about:newtab'] });
+            const w = W.windows.get(id);
+            browser.windows.onCreated.fire({ id });
+            return { ...w, tabs: w.tabs.map(t => ({ ...t })) };
+        },
+        update: async (id, info) => { W.focused = info.focused ? id : W.focused; return { id }; },
         onCreated: ev(), onRemoved: ev(),
     },
-    tabs: { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev() },
+    tabs: {
+        onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(),
+        create: async ({ windowId, url, index, pinned = false }) => {
+            const w = W.windows.get(windowId);
+            const tab = { id: W.nextTab++, windowId, url, title: `T:${url}`, active: false, mutedInfo: { muted: false }, pinned, groupId: -1 };
+            w.tabs.splice(index >= 0 ? index : w.tabs.length, 0, tab); reidx(w);
+            browser.tabs.onCreated.fire(tab);
+            return { ...tab };
+        },
+        remove: async ids => {
+            for (const id of [].concat(ids)) for (const w of W.windows.values()) {
+                const i = w.tabs.findIndex(t => t.id === id);
+                if (i !== -1) { w.tabs.splice(i, 1); reidx(w); browser.tabs.onRemoved.fire(id, { windowId: w.id, isWindowClosing: false }); }
+            }
+        },
+        update: async (id, info) => ({ id, ...info }),
+    },
     sessions: {
         getWindowValue: async (id, k) => W.values.get(id)?.[k],
         setWindowValue: async (id, k, v) => { W.values.get(id)[k] = v; },
@@ -96,7 +122,9 @@ globalThis.browser = {
         const wrap = (a, name) => ({ ...a, set: async obj => { const c = await a.set(obj); onChanged.fire(c, name); } });
         return { local: wrap(local, 'local'), session: wrap(session, 'session'), onChanged, _local: local };
     })(),
-    runtime: { getPlatformInfo: async () => ({ os: 'win' }), getURL: p => `moz-extension://x/${p}` },
+    runtime: { getPlatformInfo: async () => ({ os: 'win' }), getURL: p => `moz-extension://x/${p}`, getManifest: () => ({ name: 'Live Sessions' }), sendMessage: async () => true },
+    commands: { getAll: async () => [{ shortcut: 'F1' }] },
+    browserAction: { setBadgeBackgroundColor: async () => {}, setBadgeText: async () => {}, setTitle: async () => {} },
 };
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -214,7 +242,7 @@ await test('bookmarks outside Live Sessions untouched (trap 5)', async () => {
 // ── Simulated restart: new module instance, Firefox restores School with its lsid, tabs arrive gradually ──
 console.log('  … simulating Firefox restart');
 const schoolFolderId = folderNamed('School 2026').id;
-for (const k of Object.keys(browser.tabs)) browser.tabs[k] = ev();
+for (const k of Object.keys(browser.tabs)) if (k.startsWith('on')) browser.tabs[k] = ev();
 browser.windows.onCreated = ev(); browser.windows.onRemoved = ev();
 browser.storage.onChanged = ev();
 W.windows.clear();
@@ -253,6 +281,47 @@ await test('renaming the device renames its folder', async () => {
     await browser.storage.local.set({ mirror_device_name: 'Desktop' });
     await sleep(300);
     assert.equal(B.nodes.get(id).title, 'Desktop');
+});
+
+await test('reopening a closed window reconnects it to the same folder (R5)', async () => {
+    closeWindow(10);
+    await sleep(300);
+    const windowId = await Mirror2.reopen([schoolFolderId]);
+    assert.equal(W.values.get(windowId).lsId, schoolLsid, 'same lsid');
+    assert.equal(W.values.get(windowId).givenName, 'School 2026');
+    assert.deepEqual(W.windows.get(windowId).tabs.map(t => t.url), ['https://c.com/', 'https://a2.com/', 'https://new-after-restart.com/'], 'blank tab removed');
+    await sleep(DEBOUNCE);
+    assert.deepEqual(urlsIn(B.nodes.get(schoolFolderId)), ['https://c.com/', 'https://a2.com/', 'https://new-after-restart.com/'], 'folder unchanged');
+    addTab(windowId, 'https://after-reopen.com/');
+    await sleep(DEBOUNCE);
+    assert.equal(kids(schoolFolderId).length, 4, 'keeps mirroring into the same folder');
+});
+
+await test('reopening an already-open window just focuses it', async () => {
+    const before = W.windows.size;
+    const windowId = await Mirror2.reopen([schoolFolderId]);
+    assert.equal(W.windows.size, before);
+    assert.equal(W.focused, windowId);
+});
+
+await test("another device's window opens as a copy with its own folder", async () => {
+    const other = await bookmarks.create({ parentId: root().id, title: 'Laptop' });
+    const trip = await bookmarks.create({ parentId: other.id, title: 'Trip {"lsid":"laptop0001"}' });
+    await bookmarks.create({ parentId: trip.id, title: 'Flights', url: 'https://flights.example/' });
+    const windowId = await Mirror2.reopen([trip.id]);
+    assert.notEqual(W.values.get(windowId).lsId, 'laptop0001');
+    await sleep(DEBOUNCE);
+    assert.deepEqual(urlsIn(folderNamed('Trip')), ['https://flights.example/'], 'copy saved on this device');
+    assert.deepEqual(urlsIn(trip), ['https://flights.example/'], "other device's folder untouched");
+});
+
+await test('opening saved tabs into a window at a position', async () => {
+    const id = [...W.windows.keys()][0];
+    const before = W.windows.get(id).tabs.length;
+    const [bm] = kids(schoolFolderId);
+    await Mirror2.openBookmarks([bm.id], id, 0);
+    assert.equal(W.windows.get(id).tabs.length, before + 1);
+    assert.equal(W.windows.get(id).tabs[0].url, bm.url);
 });
 
 console.log(`\n${passed} tests passed`);

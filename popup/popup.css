@@ -367,6 +367,12 @@ footer {
         }
     }
 }
+#manager::before {
+    content: "☰";
+    color: var(--muted-text-color);
+    font-size: 16px;
+    line-height: 1;
+}
 #help::before {
     content: "?";
     display: inline-block;

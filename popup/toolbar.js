@@ -5,6 +5,11 @@ export function help() {
     window.close();
 }
 
+export function manager() {
+    browser.sidebarAction.open();
+    window.close();
+}
+
 export function settings() {
     browser.runtime.openOptionsPage();
     window.close();

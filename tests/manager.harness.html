@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!-- Visual test of manager/manager.html with a fake `browser` API. Serve the repo over http and open
+     /tests/manager.harness.html (sidebar look) or /tests/manager.harness.html#page (full page). Not shipped. -->
+<html>
+  <head>
+    <meta charset="utf-8">
+    <base href="../manager/">
+    <title>Live Sessions (harness)</title>
+    <script>
+      const ev = () => { const fns = []; return { addListener: f => fns.push(f), fire: (...a) => fns.forEach(f => f(...a)) }; };
+      let nextId = 1000;
+      const tab = (windowId, url, title, extra = {}) => ({ id: nextId++, windowId, url, title, favIconUrl: '', active: false, pinned: false, discarded: false, ...extra });
+      const W = [
+        { id: 1, incognito: false, type: 'normal', name: 'School', lsid: 'school0001', tabs: [] },
+        { id: 2, incognito: false, type: 'normal', name: 'Work', lsid: 'work000001', tabs: [] },
+        { id: 3, incognito: false, type: 'normal', name: '', lsid: null, tabs: [] },
+        { id: 4, incognito: true, type: 'normal', name: 'Gifts', lsid: null, tabs: [] },
+      ];
+      W[0].tabs = [tab(1, 'https://mail.example.com/', 'Inbox (3) – Mail', { pinned: true }), tab(1, 'https://canvas.example.edu/courses/12', 'Calculus II – Canvas', { active: true }), tab(1, 'https://docs.example.com/d/essay', 'Essay draft – Docs'), tab(1, 'https://en.wikipedia.org/wiki/Integral', 'Integral – Wikipedia', { discarded: true })];
+      W[1].tabs = [tab(2, 'https://github.com/Tendodeku/winger', 'Tendodeku/winger – GitHub', { active: true }), tab(2, 'https://calendar.example.com/', 'Calendar')];
+      W[2].tabs = [tab(3, 'https://news.example.com/', 'Morning news', { active: true }), tab(3, 'https://weather.example.com/', 'Weather')];
+      W[3].tabs = [tab(4, 'https://shop.example.com/', 'Gift ideas', { active: true })];
+      const fixIdx = () => W.forEach(w => w.tabs.forEach((t, i) => { t.index = i; t.windowId = w.id; }));
+      fixIdx();
+
+      const nodes = new Map();
+      const mk = (parentId, title, url) => { const n = { id: `b${nextId++}`, parentId, title, ...(url ? { url, type: 'bookmark' } : { type: 'folder' }) }; nodes.set(n.id, n); return n; };
+      const kids = id => [...nodes.values()].filter(n => n.parentId === id);
+      const reidx = id => kids(id).forEach((n, i) => n.index = i);
+      const root = mk('unfiled_____', 'Live Sessions');
+      const dev = mk(root.id, 'Desktop');
+      const laptop = mk(root.id, 'Laptop');
+      const sch = mk(dev.id, 'School {"lsid":"school0001"}'); W[0].tabs.forEach(t => mk(sch.id, t.title, t.url));
+      const trip = mk(dev.id, 'Trip to Lisbon {"lsid":"trip000001"}');
+      mk(trip.id, 'Flights {"pinned":true}', 'https://flights.example.com/lis'); mk(trip.id, 'Hotel booking', 'https://hotel.example.com/'); mk(trip.id, 'Things to do – Lisbon', 'https://travel.example.com/lisbon');
+      const lsch = mk(laptop.id, 'School {"lsid":"school9999"}'); mk(lsch.id, 'Lecture notes – week 6', 'https://notes.example.edu/w6'); mk(lsch.id, 'Calculus II – Canvas', 'https://canvas.example.edu/courses/12');
+      const game = mk(laptop.id, 'Gaming {"lsid":"game000001"}'); mk(game.id, 'Patch notes', 'https://game.example.com/patch'); mk(game.id, 'Build guide', 'https://wiki.example.com/build');
+      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id].forEach(reidx);
+      const tree = id => { const n = { ...nodes.get(id) }; if (n.type === 'folder') n.children = kids(id).sort((a, b) => a.index - b.index).map(c => tree(c.id)); return n; };
+
+      const tabsEv = { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(), onActivated: ev() };
+      const bmEv = { onCreated: ev(), onRemoved: ev(), onChanged: ev(), onMoved: ev() };
+      const changed = () => tabsEv.onUpdated.fire();
+      const findTab = id => { for (const w of W) { const i = w.tabs.findIndex(t => t.id === id); if (i !== -1) return [w, i]; } return []; };
+      const log = (...a) => console.log('[fake]', ...a);
+
+      window.browser = {
+        windows: {
+          getAll: async () => W.map(w => ({ ...w, tabs: w.tabs.map(t => ({ ...t })) })),
+          getCurrent: async () => ({ id: 1 }),
+          update: async (id) => log('focus window', id),
+          onCreated: ev(), onRemoved: ev(), onFocusChanged: ev(),
+        },
+        sessions: { getWindowValue: async (id, k) => { const w = W.find(w => w.id === id); return k === 'givenName' ? w.name : w.lsid; }, setWindowValue: async (id, k, v) => { const w = W.find(w => w.id === id); if (k === 'givenName') w.name = v; changed(); } },
+        tabs: {
+          ...tabsEv,
+          update: async (id, info) => { const [w] = findTab(id); if (info.active) w.tabs.forEach(t => t.active = t.id === id); changed(); },
+          remove: async ids => { for (const id of [].concat(ids)) { const [w, i] = findTab(id); w?.tabs.splice(i, 1); } fixIdx(); changed(); },
+          move: async (ids, { windowId, index }) => {
+            const target = W.find(w => w.id === windowId);
+            if (W.find(w => w.tabs.some(t => ids.includes(t.id))).incognito !== target.incognito) throw new Error('private');
+            const moving = ids.map(id => { const [w, i] = findTab(id); return w.tabs.splice(i, 1)[0]; });
+            target.tabs.splice(index < 0 ? target.tabs.length : index, 0, ...moving); fixIdx(); changed();
+          },
+        },
+        bookmarks: {
+          ...bmEv,
+          getSubTree: async id => [tree(id)],
+          remove: async id => { const p = nodes.get(id).parentId; nodes.delete(id); reidx(p); bmEv.onRemoved.fire(); },
+          removeTree: async id => { const del = x => { kids(x).forEach(c => del(c.id)); nodes.delete(x); }; const p = nodes.get(id).parentId; del(id); reidx(p); bmEv.onRemoved.fire(); },
+          update: async (id, { title }) => { nodes.get(id).title = title; bmEv.onChanged.fire(); },
+          move: async (id, { parentId, index }) => { const n = nodes.get(id); const old = n.parentId; const list = kids(parentId).filter(x => x !== n).sort((a, b) => a.index - b.index); list.splice(index ?? list.length, 0, n); n.parentId = parentId; list.forEach((x, i) => x.index = i); reidx(old); bmEv.onMoved.fire(); },
+          create: async ({ parentId, index, title, url }) => { const n = mk(parentId, title, url); const list = kids(parentId).filter(x => x !== n).sort((a, b) => a.index - b.index); list.splice(index ?? list.length, 0, n); list.forEach((x, i) => x.index = i); bmEv.onCreated.fire(); return n; },
+        },
+        runtime: {
+          getURL: p => `moz-extension://fake/${p}`,
+          sendMessage: async msg => {
+            log('message', msg);
+            switch (msg.type) {
+              case 'mirrorInfo': return { rootId: root.id, deviceFolderId: dev.id, openLsids: {} };
+              case 'mirrorOpenBookmarks': {
+                const w = W.find(w => w.id === msg.windowId);
+                const added = msg.bookmarkIds.map(id => tab(w.id, nodes.get(id).url, nodes.get(id).title.replace(/\s*\{.*\}$/, '')));
+                w.tabs.splice(msg.index >= 0 ? msg.index : w.tabs.length, 0, ...added); fixIdx(); changed(); return added.length;
+              }
+              case 'mirrorReopen': {
+                const f = nodes.get(msg.folderIds[0]);
+                const id = Math.max(...W.map(w => w.id)) + 1;
+                const w = { id, incognito: false, type: 'normal', name: f.title.replace(/\s*\{.*\}$/, ''), lsid: f.parentId === dev.id ? JSON.parse(f.title.match(/\{.*\}$/)[0]).lsid : 'newcopy001', tabs: [] };
+                w.tabs = kids(f.id).map(b => tab(id, b.url, b.title.replace(/\s*\{.*\}$/, '')));
+                W.push(w); fixIdx(); changed(); return id;
+              }
+              case 'update': changed(); return;
+            }
+          },
+        },
+        storage: { local: { get: async () => ({}) } },
+        sidebarAction: { open: async () => log('open sidebar') },
+      };
+    </script>
+    <link rel="stylesheet" href="../base.css">
+    <link rel="stylesheet" href="manager.css">
+  </head>
+  <body>
+    <header id="top">
+      <input id="search" type="search" placeholder="Search all tabs" autocomplete="off" aria-label="Search all tabs">
+      <button type="button" id="closeSelected" hidden>Close selected</button>
+      <button type="button" id="openPage" title="Open the manager as a full page">Full page</button>
+      <button type="button" id="openSidebar" title="Open the manager in the sidebar">Sidebar</button>
+    </header>
+    <main id="main">
+      <nav id="nav" aria-label="Windows"></nav>
+      <section id="pane"></section>
+    </main>
+    <div id="status" role="status" hidden></div>
+    <div id="dialog" role="dialog" aria-modal="true" hidden>
+      <div class="box">
+        <p id="dialogText"></p>
+        <div class="buttons">
+          <button type="button" id="dialogCancel">Cancel</button>
+          <button type="button" id="dialogOk" class="danger">OK</button>
+        </div>
+      </div>
+    </div>
+    <script src="../theme.js" type="module"></script>
+    <script src="manager.js" type="module"></script>
+  </body>
+</html>

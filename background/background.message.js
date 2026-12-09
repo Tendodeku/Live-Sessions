@@ -1,6 +1,7 @@
 import * as Action from './action.js';
 import * as Auto from './action.auto.js';
 import * as Chrome from './chrome.js';
+import * as Mirror from './mirror.js';
 import * as Stash from './stash.js';
 import * as Winfo from './winfo.js';
 import completeUpdate from './update.js';
@@ -183,6 +184,23 @@ const INTERNAL = {
      * @see /popup/request.js#showWarningBadge
      */
     warn: Chrome.showWarningBadge,
+
+    // Manager page (see /manager/manager.js)
+
+    /** @returns {Promise<{ rootId: BNodeId, deviceFolderId: BNodeId, openLsids: Object<WindowId, string> }>} */
+    async mirrorInfo() {
+        return { ...await Mirror.getFolderIds(), openLsids: Mirror.getOpenLsids() };
+    },
+
+    /** @param {{ folderIds: BNodeId[] }} request */
+    mirrorReopen: ({ folderIds }) => Mirror.reopen(folderIds),
+
+    /** @param {{ bookmarkIds: BNodeId[], windowId: WindowId, index?: number, activate?: boolean }} request */
+    mirrorOpenBookmarks: async ({ bookmarkIds, windowId, index, activate }) =>
+        (await Mirror.openBookmarks(bookmarkIds, windowId, index, activate)).length,
+
+    /** Open the manager as a full page. */
+    openManager: () => Action.openManager(),
 
 }
 

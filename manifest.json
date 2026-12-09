@@ -29,6 +29,12 @@
     "default_popup": "popup/popup.html",
     "browser_style": true
   },
+  "sidebar_action": {
+    "default_panel": "manager/manager.html",
+    "default_title": "Live Sessions",
+    "default_icon": "icons/winger.svg",
+    "open_at_install": false
+  },
   "options_ui": {
     "page": "page/options.html",
     "browser_style": true
@@ -38,6 +44,12 @@
       "description": "Open the pop-up panel",
       "suggested_key": {
         "default": "F1"
+      }
+    },
+    "_execute_sidebar_action": {
+      "description": "Open or close the tab manager sidebar",
+      "suggested_key": {
+        "default": "F2"
       }
     },
     "switch-next": {

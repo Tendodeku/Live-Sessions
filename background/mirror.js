@@ -15,6 +15,8 @@ import * as Name from '../name.js';
 import * as Storage from '../storage.js';
 import * as StashProp from './stash.prop.js';
 import { deplaceholderize } from './action.auto.js';
+import * as Action from './action.js';
+import completeUpdate from './update.js';
 
 /** @import { WindowId, BNodeId, BNode, Tab, Window } from '../types.js' */
 
@@ -39,6 +41,8 @@ const closingWindows = new Set();
 /** @type {Map<WindowId, number>} */ const timers = new Map();
 /** @type {Map<WindowId, Promise<void>>} */ const running = new Map();
 /** @type {Set<WindowId>} */ const rerun = new Set();
+/** Windows being filled with tabs by reopen(); not mirrored until done. @type {Set<WindowId>} */
+const reopening = new Set();
 
 /** @type {Promise<BNodeId>?} */ let deviceFolderIdPromise = null;
 
@@ -197,7 +201,7 @@ async function onNameChanged(windowId, name) {
  * @param {number} [delay]
  */
 function schedule(windowId, delay = DEBOUNCE_MS) {
-    if (!settled || !(windowId > 0) || closingWindows.has(windowId))
+    if (!settled || !(windowId > 0) || closingWindows.has(windowId) || reopening.has(windowId))
         return;
     cancel(windowId);
     timers.set(windowId, setTimeout(() => {
@@ -478,3 +482,137 @@ async function renameDeviceFolder(name) {
  * @returns {Promise<BNode?>}
  */
 const getNode = id => browser.bookmarks.get(id).then(nodes => nodes[0], () => null);
+
+
+// ─── Reopening and opening saved tabs (used by the manager page) ───────────
+
+/**
+ * Reopen a saved window from one or more folders (e.g. this device's and another device's "School").
+ * If one of the folders is this device's, the new window takes over that folder's lsid and keeps mirroring into it (R5);
+ * otherwise the window is a copy and gets its own new folder on this device.
+ * If this device's folder belongs to a window that is already open, that window is focused instead.
+ * @param {BNodeId[]} folderIds
+ * @returns {Promise<WindowId?>}
+ */
+export async function reopen(folderIds) {
+    const deviceFolderId = await getDeviceFolderId();
+    const folders = (await Promise.all(folderIds.map(getNode))).filter(folder => folder?.type === 'folder');
+    if (!folders.length)
+        return null;
+    const ownFolder = folders.find(folder => folder.parentId === deviceFolderId);
+    const [name, ownLsid] = ownFolder ? parseFolderTitle(ownFolder.title) : [parseFolderTitle(folders[0].title)[0], null];
+
+    if (ownLsid) {
+        const openWindowId = [...mirroredWindows].find(([, info]) => info.lsid === ownLsid)?.[0];
+        if (openWindowId && await browser.windows.get(openWindowId).catch(() => null)) {
+            await browser.windows.update(openWindowId, { focused: true });
+            return openWindowId;
+        }
+    }
+
+    // Collect bookmarks: own folder first, then others, skipping repeated URLs
+    const seen = new Set();
+    /** @type {BNode[]} */ const bookmarks = [];
+    for (const folder of ownFolder ? [ownFolder, ...folders.filter(f => f !== ownFolder)] : folders)
+        for (const node of await browser.bookmarks.getChildren(folder.id))
+            if (node.url && !seen.has(normalizeUrl(node.url))) {
+                seen.add(normalizeUrl(node.url));
+                bookmarks.push(node);
+            }
+
+    const window = await browser.windows.create({});
+    const windowId = window.id;
+    reopening.add(windowId);
+    try {
+        const uniqueName = (new Name.NameMap()).populate(await getOpenWindowNames()).uniquify(name);
+        if (ownLsid) {
+            await browser.sessions.setWindowValue(windowId, LSID_KEY, ownLsid);
+            mirroredWindows.set(windowId, { lsid: ownLsid, name: uniqueName });
+        }
+        await Name.save(windowId, uniqueName);
+        completeUpdate([[windowId, uniqueName]], 'system');
+
+        if (bookmarks.length) {
+            const discarded = !await Storage.getValue('load_reopened_tab');
+            const tabs = await openBookmarkTabs(bookmarks, windowId, { discarded });
+            if (tabs.length)
+                await browser.tabs.remove(window.tabs[0].id).catch(() => {}); // The blank tab that came with the new window
+        }
+    } finally {
+        reopening.delete(windowId);
+    }
+    if (!ownLsid)
+        await ensureLsid(windowId, (await Name.load(windowId)) || name);
+    schedule(windowId, 0);
+    console.info(`Mirror: reopened "${name}" from ${folders.length} folder(s) as window ${windowId}`);
+    return windowId;
+}
+
+/**
+ * Open bookmarks as tabs in a window, restoring annotated tab properties (pinned, container, group...).
+ * @param {BNodeId[]} bookmarkIds
+ * @param {WindowId} windowId
+ * @param {number} [index] - Position for the first tab; default is the end
+ * @param {boolean} [activate] - Focus the first opened tab
+ * @returns {Promise<Tab[]>}
+ */
+export async function openBookmarks(bookmarkIds, windowId, index, activate = false) {
+    const bookmarks = (await Promise.all(bookmarkIds.map(getNode))).filter(node => node?.url);
+    const tabs = await openBookmarkTabs(bookmarks, windowId, { index });
+    if (activate && tabs[0]) {
+        await browser.tabs.update(tabs[0].id, { active: true });
+        await browser.windows.update(windowId, { focused: true });
+    }
+    return tabs;
+}
+
+/**
+ * @param {BNode[]} bookmarks
+ * @param {WindowId} windowId
+ * @param {{ discarded?: boolean, index?: number }} options
+ * @returns {Promise<Tab[]>}
+ */
+async function openBookmarkTabs(bookmarks, windowId, { discarded = false, index } = {}) {
+    const window = await browser.windows.get(windowId);
+    const protoTabs = bookmarks.map(({ title, url }, i) => ({
+        discarded, windowId, url,
+        ...(index >= 0 ? { index: index + i } : {}),
+        ...StashProp.Tab.parse(title),
+    }));
+    await StashProp.Tab.preOpen(protoTabs, window);
+    const tabs = [];
+    for (const protoTab of protoTabs) {
+        const tab = await Action.openTab(StashProp.Tab.scrub(protoTab)).catch(e => console.warn('Mirror: cannot open', protoTab.url, e));
+        if (tab)
+            tabs.push(tab);
+    }
+    if (tabs.length === protoTabs.length)
+        StashProp.Tab.postOpen(tabs, protoTabs);
+    return tabs;
+}
+
+/**
+ * @returns {Promise<{ id: WindowId, givenName: string }[]>}
+ */
+async function getOpenWindowNames() {
+    const windows = await browser.windows.getAll();
+    return Promise.all(windows.map(async ({ id }) => ({ id, givenName: await Name.load(id) })));
+}
+
+/**
+ * Ids the manager page needs to read the saved windows.
+ * @returns {Promise<{ rootId: BNodeId, deviceFolderId: BNodeId }>}
+ */
+export async function getFolderIds() {
+    const deviceFolderId = await getDeviceFolderId();
+    const { parentId: rootId } = await getNode(deviceFolderId);
+    return { rootId, deviceFolderId };
+}
+
+/**
+ * The lsid of each open mirrored window.
+ * @returns {Object<WindowId, string>}
+ */
+export function getOpenLsids() {
+    return Object.fromEntries([...mirroredWindows].map(([windowId, { lsid }]) => [windowId, lsid]));
+}

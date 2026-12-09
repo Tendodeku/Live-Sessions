@@ -47,6 +47,19 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - Winger's Stash feature is left as is (separate `Stashed Windows` folder); revisit in Phase 3.
 - Automated tests: `node tests/mirror.test.mjs` (fake browser API). `web-ext-config.mjs` keeps tests and SPEC out of the package.
 
+### Tab manager (Phases 3-5 combined, 2026-12-08)
+- User decisions: manager lives in the **sidebar and as a full page** (same code); first version has **go to tab, close tabs, drag between windows, search all tabs**.
+- Claude's decisions:
+  - Files: `manager/manager.html|css|js`. Sidebar = narrow accordion; full page (`#page`, >= 760px wide) = window list left, selected window's tabs right.
+  - Open with: F2 (sidebar), the ☰ button in the toolbar panel (opens sidebar), and Full page / Sidebar buttons in the manager. Winger's panel stays as the quick switcher.
+  - Window list: open windows, then closed windows (this device's saved folders whose window isn't open, plus windows only saved on other devices). Same-name windows from other devices are merged under one entry, shown as read-only "On <device>" sections.
+  - Clicking a saved (closed-window) tab opens just that tab in the current window; the window's **Open** button reopens the whole window, which reconnects to its folder. **Open all devices** merges tabs from every device's copy (duplicate URLs skipped).
+  - Ctrl/Cmd-click and Shift-click select several rows; Delete key or Close selected closes them. Other devices' saved tabs can't be closed, deleted or moved out (only copied).
+  - Dragging: into an open window = move tabs / open saved tabs there (this device's saved copies are removed); into a closed window = save tabs there and close them. Private <-> normal moves are refused with a message.
+  - Double-click a window name to rename it (open windows and this device's closed ones). Removing a name asks first because it deletes the saved folder (D2). Deleting a closed window asks first.
+  - Saved tabs have no favicon (Firefox doesn't expose bookmark icons to extensions); a letter badge is shown instead.
+  - Visual check: `tests/manager.harness.html` renders the manager with a fake browser API (serve the repo over http).
+
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
 - Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.

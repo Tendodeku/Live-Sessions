@@ -16,6 +16,16 @@ import * as Storage from '../storage.js';
  * @returns {Promise<Tab>}
  */
 export const openHelp = hash => Auto.openUniquePage('page/help.html', hash);
+/** Focus the full-page manager if already open, else open it. */
+export async function openManager() {
+    const url = browser.runtime.getURL('manager/manager.html');
+    const [existing] = (await browser.tabs.query({})).filter(tab => tab.url?.startsWith(url));
+    if (existing) {
+        await browser.tabs.update(existing.id, { active: true });
+        return browser.windows.update(existing.windowId, { focused: true });
+    }
+    return browser.tabs.create({ url: `${url}#page` });
+}
 
 /**
  * @param {WindowTargetActionRequest}
