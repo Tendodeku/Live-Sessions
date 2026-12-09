@@ -9,7 +9,8 @@
     <script>
       const ev = () => { const fns = []; return { addListener: f => fns.push(f), fire: (...a) => fns.forEach(f => f(...a)) }; };
       let nextId = 1000;
-      const tab = (windowId, url, title, extra = {}) => ({ id: nextId++, windowId, url, title, favIconUrl: '', active: false, pinned: false, discarded: false, ...extra });
+      let clock = Date.now() - 3600e3;
+      const tab = (windowId, url, title, extra = {}) => ({ id: nextId++, windowId, url, title, favIconUrl: '', active: false, pinned: false, discarded: false, lastAccessed: (clock += 60e3), ...extra });
       const W = [
         { id: 1, incognito: false, type: 'normal', name: 'School', lsid: 'school0001', tabs: [] },
         { id: 2, incognito: false, type: 'normal', name: 'Work', lsid: 'work000001', tabs: [] },
@@ -24,7 +25,7 @@
       fixIdx();
 
       const nodes = new Map();
-      const mk = (parentId, title, url) => { const n = { id: `b${nextId++}`, parentId, title, ...(url ? { url, type: 'bookmark' } : { type: 'folder' }) }; nodes.set(n.id, n); return n; };
+      const mk = (parentId, title, url) => { const n = { id: `b${nextId++}`, parentId, title, dateAdded: (clock += 60e3), ...(url ? { url, type: 'bookmark' } : { type: 'folder', dateGroupModified: clock }) }; nodes.set(n.id, n); return n; };
       const kids = id => [...nodes.values()].filter(n => n.parentId === id);
       const reidx = id => kids(id).forEach((n, i) => n.index = i);
       const root = mk('unfiled_____', 'Live Sessions');
@@ -35,7 +36,8 @@
       mk(trip.id, 'Flights {"pinned":true}', 'https://flights.example.com/lis'); mk(trip.id, 'Hotel booking', 'https://hotel.example.com/'); mk(trip.id, 'Things to do – Lisbon', 'https://travel.example.com/lisbon');
       const lsch = mk(laptop.id, 'School {"lsid":"school9999"}'); mk(lsch.id, 'Lecture notes – week 6', 'https://notes.example.edu/w6'); mk(lsch.id, 'Calculus II – Canvas', 'https://canvas.example.edu/courses/12');
       const game = mk(laptop.id, 'Gaming {"lsid":"game000001"}'); mk(game.id, 'Patch notes', 'https://game.example.com/patch'); mk(game.id, 'Build guide', 'https://wiki.example.com/build');
-      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id].forEach(reidx);
+      const old = mk(dev.id, 'Old project {"lsid":"old0000001","stashed":true}'); mk(old.id, 'Project brief', 'https://docs.example.com/d/brief'); mk(old.id, 'Mockups', 'https://design.example.com/mock');
+      [root.id, dev.id, laptop.id, sch.id, trip.id, lsch.id, game.id, old.id].forEach(reidx);
       const tree = id => { const n = { ...nodes.get(id) }; if (n.type === 'folder') n.children = kids(id).sort((a, b) => a.index - b.index).map(c => tree(c.id)); return n; };
 
       const tabsEv = { onCreated: ev(), onRemoved: ev(), onUpdated: ev(), onMoved: ev(), onAttached: ev(), onDetached: ev(), onActivated: ev() };
@@ -49,11 +51,13 @@
           getAll: async () => W.map(w => ({ ...w, tabs: w.tabs.map(t => ({ ...t })) })),
           getCurrent: async () => ({ id: 1 }),
           update: async (id) => log('focus window', id),
+          remove: async id => { W.splice(W.findIndex(w => w.id === id), 1); changed(); },
           onCreated: ev(), onRemoved: ev(), onFocusChanged: ev(),
         },
         sessions: { getWindowValue: async (id, k) => { const w = W.find(w => w.id === id); return k === 'givenName' ? w.name : w.lsid; }, setWindowValue: async (id, k, v) => { const w = W.find(w => w.id === id); if (k === 'givenName') w.name = v; changed(); } },
         tabs: {
           ...tabsEv,
+          create: async ({ windowId }) => { W.find(w => w.id === windowId).tabs.push(tab(windowId, 'about:newtab', 'New Tab')); fixIdx(); changed(); },
           update: async (id, info) => { const [w] = findTab(id); if (info.active) w.tabs.forEach(t => t.active = t.id === id); changed(); },
           remove: async ids => { for (const id of [].concat(ids)) { const [w, i] = findTab(id); w?.tabs.splice(i, 1); } fixIdx(); changed(); },
           move: async (ids, { windowId, index }) => {
@@ -74,6 +78,7 @@
         },
         runtime: {
           getURL: p => `moz-extension://fake/${p}`,
+          openOptionsPage: async () => log('open settings'),
           sendMessage: async msg => {
             log('message', msg);
             switch (msg.type) {
@@ -91,38 +96,44 @@
                 W.push(w); fixIdx(); changed(); return id;
               }
               case 'update': changed(); return;
+              case 'mirrorStash': {
+                const w = W.find(w => w.id === msg.windowId);
+                w.lsid ??= `lsid${w.id}`;
+                let f = [...nodes.values()].find(n => n.parentId === dev.id && n.title.includes(`"lsid":"${w.lsid}"`));
+                if (!f) { f = mk(dev.id, ''); w.tabs.forEach(t => mk(f.id, t.title, t.url)); reidx(dev.id); reidx(f.id); }
+                f.title = `${w.name} ${JSON.stringify({ lsid: w.lsid, stashed: true })}`;
+                W.splice(W.indexOf(w), 1); changed(); return;
+              }
+              case 'mirrorSetStashed': {
+                const f = nodes.get(msg.folderId); const [, json] = f.title.match(/(\{.*\})$/); const { lsid } = JSON.parse(json);
+                f.title = f.title.replace(/\s*\{.*\}$/, '') + ' ' + JSON.stringify(msg.stashed ? { lsid, stashed: true } : { lsid }); bmEv.onChanged.fire(); return;
+              }
+              case 'managerNewWindow': {
+                const id = Math.max(...W.map(w => w.id)) + 1;
+                W.push({ id, incognito: !!msg.incognito, type: 'normal', name: msg.name, lsid: msg.name ? `new${id}` : null, tabs: [tab(id, 'about:newtab', 'New Tab', { active: true })] });
+                fixIdx();
+                if (msg.tabIds.length) await browser.tabs.move(msg.tabIds, { windowId: id, index: -1 });
+                changed(); return id;
+              }
             }
           },
         },
         storage: { local: { get: async () => ({}) } },
         sidebarAction: { open: async () => log('open sidebar') },
+        extension: { isAllowedIncognitoAccess: async () => true },
       };
     </script>
     <link rel="stylesheet" href="../base.css">
     <link rel="stylesheet" href="manager.css">
   </head>
   <body>
-    <header id="top">
-      <input id="search" type="search" placeholder="Search all tabs" autocomplete="off" aria-label="Search all tabs">
-      <button type="button" id="closeSelected" hidden>Close selected</button>
-      <button type="button" id="openPage" title="Open the manager as a full page">Full page</button>
-      <button type="button" id="openSidebar" title="Open the manager in the sidebar">Sidebar</button>
-    </header>
-    <main id="main">
-      <nav id="nav" aria-label="Windows"></nav>
-      <section id="pane"></section>
-    </main>
-    <div id="status" role="status" hidden></div>
-    <div id="dialog" role="dialog" aria-modal="true" hidden>
-      <div class="box">
-        <p id="dialogText"></p>
-        <div class="buttons">
-          <button type="button" id="dialogCancel">Cancel</button>
-          <button type="button" id="dialogOk" class="danger">OK</button>
-        </div>
-      </div>
-    </div>
-    <script src="../theme.js" type="module"></script>
-    <script src="manager.js" type="module"></script>
+    <script type="module">
+      // Use the real page's markup, then start the real script
+      const doc = new DOMParser().parseFromString(await (await fetch('manager.html', { cache: 'no-store' })).text(), 'text/html');
+      doc.querySelectorAll('script').forEach($s => $s.remove());
+      document.body.innerHTML = doc.body.innerHTML;
+      await import('../theme.js');
+      await import(`./manager.js?${Date.now()}`);
+    </script>
   </body>
 </html>

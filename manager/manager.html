@@ -11,10 +11,33 @@
   </head>
   <body>
     <header id="top">
-      <input id="search" type="search" placeholder="Search all tabs" autocomplete="off" aria-label="Search all tabs">
-      <button type="button" id="closeSelected" hidden>Close selected</button>
-      <button type="button" id="openPage" title="Open the manager as a full page">Full page</button>
-      <button type="button" id="openSidebar" title="Open the manager in the sidebar">Sidebar</button>
+      <div class="bar">
+        <input id="search" type="search" placeholder="Search all tabs" autocomplete="off" aria-label="Search all tabs">
+      </div>
+      <div class="bar tools">
+        <button type="button" id="newWindow" title="Open a new window (you can name it)">+ Window</button>
+        <button type="button" id="newPrivate" title="Open a new private window" hidden>+ Private</button>
+        <label class="sortLabel" title="How windows are ordered. Drag a window to set your own order.">
+          <span>Sort</span>
+          <select id="sort" aria-label="Sort windows">
+            <option value="custom">My order</option>
+            <option value="name">Name</option>
+            <option value="recent">Recently used</option>
+            <option value="tabs">Most tabs</option>
+          </select>
+        </label>
+        <span class="spacer"></span>
+        <button type="button" id="openPage" title="Open the manager as a full page">Full page</button>
+        <button type="button" id="openSidebar" title="Open the manager in the sidebar">Sidebar</button>
+        <button type="button" id="settings" class="icon" title="Settings" aria-label="Settings">⚙</button>
+        <button type="button" id="help" class="icon" title="Help" aria-label="Help">?</button>
+      </div>
+      <div class="bar selection" id="selectionBar" hidden>
+        <span id="selectionCount"></span>
+        <button type="button" id="moveSelected" title="Move the selected tabs to a new window">To new window</button>
+        <button type="button" id="closeSelected" class="danger" title="Close the selected tabs (Delete)">Close</button>
+        <button type="button" id="clearSelected" title="Clear selection (Esc)">Clear</button>
+      </div>
     </header>
     <main id="main">
       <nav id="nav" aria-label="Windows"></nav>
@@ -24,6 +47,7 @@
     <div id="dialog" role="dialog" aria-modal="true" hidden>
       <div class="box">
         <p id="dialogText"></p>
+        <input id="dialogInput" type="text" autocomplete="off" hidden>
         <div class="buttons">
           <button type="button" id="dialogCancel">Cancel</button>
           <button type="button" id="dialogOk" class="danger">OK</button>

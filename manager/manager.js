@@ -44,7 +44,11 @@ import * as Name from '../name.js';
  * @property {string?} lsid
  * @property {{ device: string, folder: BNode }[]} others - Same-name folders saved by other devices
  * @property {Section[]} sections
+ * @property {boolean} stashed - Put away with Stash (listed under "Stashed" rather than "Closed")
+ * @property {number} lastUsed - Time the window was last used (open) or its saved tabs last changed (closed)
  */
+/** @typedef {'open' | 'closed' | 'stashed'} Category */
+/** @typedef {'custom' | 'name' | 'recent' | 'tabs'} SortMode */
 
 const IS_PAGE = location.hash === '#page';
 document.body.classList.add(IS_PAGE ? 'page' : 'sidebar');
@@ -53,10 +57,14 @@ const isWide = () => IS_PAGE && wideQuery.matches;
 
 const $ = id => document.getElementById(id);
 const $search = /** @type {HTMLInputElement} */ ($('search'));
+const $sort = /** @type {HTMLSelectElement} */ ($('sort'));
 const $nav = $('nav');
 const $pane = $('pane');
 
 const EXPANDED_KEY = 'liveSessions.expanded';
+const ORDER_KEY = 'liveSessions.order';
+const SORT_KEY = 'liveSessions.sort';
+const SORT_MODES = ['custom', 'name', 'recent', 'tabs'];
 
 const state = {
     /** @type {Group[]} */ groups: [],
@@ -69,6 +77,9 @@ const state = {
     dragging: false,
     editing: false,
     refreshPending: false,
+    allowPrivate: false,
+    /** @type {SortMode} */ sort: readSort(),
+    /** Custom window order (order keys), set by dragging windows. @type {string[]} */ order: readOrder(),
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
 /** @type {Map<string, Group>} */ let groupsByKey = new Map();
@@ -99,7 +110,8 @@ async function load() {
     windows.sort((a, b) => a.id - b.id);
     windows.forEach((window, i) => {
         const { name, lsid } = windowValues[i];
-        const group = makeGroup(`w:${window.id}`, name, { open: window, lsid });
+        const lastUsed = Math.max(0, ...window.tabs.map(tab => tab.lastAccessed ?? 0));
+        const group = makeGroup(`w:${window.id}`, name, { open: window, lsid, lastUsed });
         const section = makeSection(group, null, { type: 'window', windowId: window.id });
         section.items = window.tabs.map(tab => tabItem(tab, section));
         openGroups.push(group);
@@ -116,7 +128,7 @@ async function load() {
         for (const folder of device.children ?? []) {
             if (folder.type !== 'folder')
                 continue;
-            const [name, lsid] = parseFolderTitle(folder.title);
+            const [name, lsid, stashed] = parseFolderTitle(folder.title);
             if (!isOwn) {
                 otherDeviceFolders.push({ device: device.title, folder });
                 continue;
@@ -126,7 +138,7 @@ async function load() {
                 openGroup.ownFolder = folder; // Window is open; its live tabs are shown instead
                 continue;
             }
-            const group = makeGroup(`f:${folder.id}`, name, { ownFolder: folder, lsid });
+            const group = makeGroup(`f:${folder.id}`, name, { ownFolder: folder, lsid, stashed, lastUsed: folderTime(folder) });
             const section = makeSection(group, null, { type: 'folder', folderId: folder.id });
             section.items = bookmarkItems(folder, section);
             closedGroups.push(group);
@@ -135,18 +147,21 @@ async function load() {
 
     // Other devices' folders join the open or closed window with the same name, or become their own closed window
     for (const { device, folder } of otherDeviceFolders) {
-        const [name] = parseFolderTitle(folder.title);
+        const [name, , stashed] = parseFolderTitle(folder.title);
         let group = [...openGroups, ...closedGroups].find(g => name && g.name === name);
         if (!group) {
-            group = makeGroup(`o:${name || folder.id}`, name, {});
+            group = makeGroup(`o:${name || folder.id}`, name, { stashed });
             closedGroups.push(group);
+        } else if (!group.open && !group.ownFolder) {
+            group.stashed &&= stashed; // A window only on other devices is stashed if every device stashed it
         }
+        if (!group.open)
+            group.lastUsed = Math.max(group.lastUsed, folderTime(folder));
         group.others.push({ device, folder });
         const section = makeSection(group, `On ${device}`, null);
         section.items = bookmarkItems(folder, section);
     }
 
-    closedGroups.sort((a, b) => a.name.localeCompare(b.name));
     state.groups = [...openGroups, ...closedGroups];
     groupsByKey = new Map(state.groups.map(g => [g.key, g]));
     itemsByKey = new Map();
@@ -167,7 +182,10 @@ async function load() {
  * @param {Partial<Group>} props
  * @returns {Group}
  */
-const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], ...props });
+const makeGroup = (key, name, props) => ({ key, name, open: null, ownFolder: null, lsid: null, others: [], sections: [], stashed: false, lastUsed: 0, ...props });
+
+/** @param {BNode} folder @returns {number} */
+const folderTime = folder => folder.dateGroupModified ?? folder.dateAdded ?? 0;
 
 /**
  * @param {Group} group
@@ -203,12 +221,59 @@ const bookmarkItems = (folder, section) => (folder.children ?? []).filter(node =
 });
 
 /**
+ * Same format as background/mirror.js (folderTitle/parseFolderTitle).
  * @param {string} title
- * @returns {[name: string, lsid: string?]}
+ * @returns {[name: string, lsid: string?, stashed: boolean]}
  */
 function parseFolderTitle(title) {
     const [name, parsed] = parseTitleJSON(title);
-    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null];
+    return [name, typeof parsed?.lsid === 'string' ? parsed.lsid : null, parsed?.stashed === true];
+}
+
+/**
+ * @param {string} name
+ * @param {string} lsid
+ * @param {boolean} stashed
+ * @returns {string}
+ */
+const folderTitle = (name, lsid, stashed) => `${name} ${JSON.stringify(stashed ? { lsid, stashed: true } : { lsid })}`;
+
+/** @param {Group} group @returns {Category} */
+const categoryOf = group => group.open ? 'open' : group.stashed ? 'stashed' : 'closed';
+const CATEGORY_HEADINGS = /** @type {[Category, string][]} */ ([['open', 'Open windows'], ['closed', 'Closed windows'], ['stashed', 'Stashed']]);
+
+/**
+ * Key that identifies a window in the custom order, stable across restarts where possible.
+ * @param {Group} group
+ * @returns {string}
+ */
+const orderKey = group => group.lsid ? `l:${group.lsid}` : group.open ? `w:${group.open.id}` : `n:${group.name}`;
+
+/**
+ * Groups of one category, in the chosen sort order.
+ * @param {Category} category
+ * @returns {Group[]}
+ */
+function sortedGroups(category) {
+    const groups = state.groups.filter(group => categoryOf(group) === category);
+    // Base order: open windows by age, closed ones by name
+    groups.sort(category === 'open' ? (a, b) => a.open.id - b.open.id : (a, b) => a.name.localeCompare(b.name));
+    switch (state.sort) {
+        case 'name':
+            return groups.sort((a, b) => (!a.name - !b.name) || displayName(a).localeCompare(displayName(b), undefined, { numeric: true }));
+        case 'recent':
+            return groups.sort((a, b) => b.lastUsed - a.lastUsed);
+        case 'tabs':
+            return groups.sort((a, b) => tabCount(b) - tabCount(a));
+        default: {
+            const rank = new Map(state.order.map((key, i) => [key, i]));
+            const rankOf = group => rank.get(orderKey(group)) ?? Infinity;
+            return groups.sort((a, b) => {
+                const [ra, rb] = [rankOf(a), rankOf(b)];
+                return ra === rb ? 0 : ra < rb ? -1 : 1; // Unranked (new) windows keep their base order, at the end
+            });
+        }
+    }
 }
 
 /** @param {Group} group @returns {Section?} */
@@ -252,17 +317,19 @@ function h(tag, props = {}, ...children) {
 
 function render() {
     document.body.classList.toggle('wide', isWide());
+    $sort.value = state.sort;
     const query = state.query.toLowerCase();
-    const visible = state.groups.map(group => ({ group, filter: filterGroup(group, query) })).filter(({ filter }) => filter);
+    /** @type {[string, { group: Group, filter: Set<string> | true }[]][]} */
+    const lists = CATEGORY_HEADINGS.map(([category, heading]) => [heading,
+        sortedGroups(category).map(group => ({ group, filter: filterGroup(group, query) })).filter(({ filter }) => filter)]);
+    const visible = lists.flatMap(([, list]) => list);
 
     $nav.replaceChildren();
     $pane.replaceChildren();
-    const open = visible.filter(({ group }) => group.open);
-    const closed = visible.filter(({ group }) => !group.open);
 
     if (isWide()) {
         // Left: window list. Right: the selected window, or all search matches
-        for (const [heading, list] of [['Open windows', open], ['Closed windows', closed]]) {
+        for (const [heading, list] of lists) {
             if (!list.length)
                 continue;
             $nav.append(h('div', { class: 'listHeading', text: heading }));
@@ -276,7 +343,7 @@ function render() {
         if (!visible.length)
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     } else {
-        for (const [heading, list] of [['Open windows', open], ['Closed windows', closed]]) {
+        for (const [heading, list] of lists) {
             if (!list.length)
                 continue;
             $pane.append(h('div', { class: 'listHeading', text: heading }));
@@ -317,7 +384,7 @@ function filterGroup(group, query) {
  */
 function groupHeader(group, { nav, title, expanded } = {}) {
     const isCurrent = group.open?.id === state.currentWindowId;
-    const classes = ['ghead', group.open ? 'open' : 'closed'];
+    const classes = ['ghead', categoryOf(group)];
     if (isCurrent) classes.push('current');
     if (group.open?.incognito) classes.push('private');
     if (expanded) classes.push('expanded');
@@ -330,23 +397,58 @@ function groupHeader(group, { nav, title, expanded } = {}) {
             actions.append(h('button', { type: 'button', dataset: { action: 'focusWindow' }, title: 'Switch to this window', text: 'Go' }));
         if (!group.open && (group.ownFolder || group.others.length))
             actions.append(h('button', { type: 'button', dataset: { action: 'reopen' }, title: 'Reopen this window', text: 'Open' }));
-        if (!group.open && group.others.length && (group.ownFolder || group.others.length > 1))
-            actions.append(h('button', { type: 'button', dataset: { action: 'reopenAll' }, title: 'Reopen with the tabs from every device', text: 'Open all devices' }));
-        if (!group.open && group.ownFolder)
-            actions.append(h('button', { type: 'button', class: 'danger', dataset: { action: 'deleteSaved' }, title: 'Delete this saved window', text: 'Delete' }));
     }
+    actions.append(h('button', { type: 'button', class: 'more', dataset: { action: 'menu' }, title: 'More actions', 'aria-haspopup': 'menu', text: '⋯' }));
 
     const tags = [];
     if (group.open?.incognito) tags.push('private');
     if (!group.open && !group.ownFolder) tags.push(`on ${group.others.map(o => o.device).join(', ')}`);
 
-    return h('div', { class: classes.join(' '), dataset: { group: group.key }, title: nav ? displayName(group) : null },
+    return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null },
         h('span', { class: 'caret', text: '▸' }),
         h('span', { class: `gname${group.name ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? 'Double-click to rename' : null }),
         tags.length ? h('span', { class: 'tag', text: tags.join(' · ') }) : null,
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
     );
+}
+
+/**
+ * Everything that can be done to a window, for its ⋯ menu (and right-click).
+ * @param {Group} group
+ * @returns {{ label: string, run: () => any, danger?: boolean }[]}
+ */
+function groupMenuItems(group) {
+    const items = [];
+    const selected = selectedItems();
+    const section = mainSection(group);
+    if (group.open) {
+        if (group.open.id !== state.currentWindowId)
+            items.push({ label: 'Switch to window', run: () => browser.windows.update(group.open.id, { focused: true }) });
+        items.push({ label: group.name ? 'Rename…' : 'Name window…', run: () => startRenameByKey(group.key) });
+        if (!group.open.incognito)
+            items.push({ label: 'Stash window', run: () => stashWindow(group) });
+        if (selected.length && section)
+            items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
+        items.push({ label: 'New tab in window', run: () => browser.tabs.create({ windowId: group.open.id }) });
+        items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
+        return items;
+    }
+    if (group.ownFolder || group.others.length)
+        items.push({ label: group.stashed ? 'Unstash (open window)' : 'Open window', run: () => reopen(group) });
+    if (group.others.length && (group.ownFolder || group.others.length > 1))
+        items.push({ label: 'Open with tabs from every device', run: () => reopen(group, true) });
+    if (canRename(group))
+        items.push({ label: 'Rename…', run: () => startRenameByKey(group.key) });
+    if (selected.length && section)
+        items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
+    if (group.ownFolder)
+        items.push(group.stashed
+            ? { label: 'Move to Closed windows', run: () => setStashed(group, false) }
+            : { label: 'Move to Stashed', run: () => setStashed(group, true) });
+    if (group.ownFolder)
+        items.push({ label: 'Delete saved window…', run: () => deleteSaved(group), danger: true });
+    return items;
 }
 
 /**
@@ -419,9 +521,8 @@ function hostOf(url) {
 function updateSelectionUI() {
     for (const $row of document.querySelectorAll('.row'))
         $row.classList.toggle('selected', state.selected.has($row.dataset.key));
-    const $closeSelected = $('closeSelected');
-    $closeSelected.hidden = !state.selected.size;
-    $closeSelected.textContent = `Close selected (${state.selected.size})`;
+    $('selectionBar').hidden = !state.selected.size;
+    $('selectionCount').textContent = `${state.selected.size} selected`;
 }
 
 
@@ -575,7 +676,109 @@ async function commitRename(group, value) {
     }
     if (!name)
         return;
-    await browser.bookmarks.update(group.ownFolder.id, { title: `${name} ${JSON.stringify({ lsid: group.lsid })}` });
+    await browser.bookmarks.update(group.ownFolder.id, { title: folderTitle(name, group.lsid, group.stashed) });
+}
+
+/**
+ * Start renaming a window by its key (used from the ⋯ menu, after the page has re-rendered).
+ * @param {string} key
+ */
+function startRenameByKey(key) {
+    const group = groupsByKey.get(key);
+    let $head = document.querySelector(`#pane .ghead[data-group="${CSS.escape(key)}"]`);
+    if (!$head && isWide()) {
+        state.activeGroupKey = key;
+        render();
+        $head = document.querySelector(`#pane .ghead[data-group="${CSS.escape(key)}"]`);
+    }
+    const $name = $head?.querySelector('.gname');
+    if (group && $name)
+        startRename(group, $name);
+}
+
+/**
+ * Stash a window: it's saved, closed, and listed under "Stashed". An unnamed window is named first.
+ * @param {Group} group
+ */
+async function stashWindow(group) {
+    if (!group.name) {
+        const name = await promptDialog('Name this window to stash it. Stashed windows are kept under "Stashed" and can be reopened any time.', 'Name and stash', { value: activeTabTitle(group) });
+        if (!Name.validify(name ?? ''))
+            return;
+        await commitRename(group, name);
+    }
+    showStatus(`Stashing "${displayName(group)}"…`);
+    await browser.runtime.sendMessage({ type: 'mirrorStash', windowId: group.open.id })
+        .then(hideStatus, e => showStatus(`Could not stash: ${e.message}`));
+}
+
+/**
+ * @param {Group} group
+ * @param {boolean} stashed
+ */
+const setStashed = (group, stashed) => browser.runtime.sendMessage({ type: 'mirrorSetStashed', folderId: group.ownFolder.id, stashed })
+    .catch(e => showStatus(e.message));
+
+/**
+ * Close an open window. Named windows stay saved (under "Closed windows"); unnamed ones are gone, so ask first.
+ * @param {Group} group
+ */
+async function closeWindow(group) {
+    if (!group.name || group.open.incognito) {
+        const count = tabCount(group);
+        if (count > 1 && !await confirmDialog(`This window isn't saved (only named windows are). Close it and its ${count} tabs?`, 'Close window'))
+            return;
+    }
+    await browser.windows.remove(group.open.id);
+}
+
+/**
+ * Move the selected tabs to the end of a window (open or closed), then switch to it if it's open.
+ * @param {Group} group
+ */
+async function bringSelected(group) {
+    const items = selectedItems();
+    const section = mainSection(group);
+    if (!items.length || !section)
+        return;
+    await moveItems(items, section, -1).catch(e => showStatus(`Move failed: ${e.message}`));
+    state.selected.clear();
+    updateSelectionUI();
+    if (group.open)
+        browser.windows.update(group.open.id, { focused: true });
+}
+
+/**
+ * Create a new window, optionally named, optionally taking the selected tabs with it.
+ * @param {{ incognito?: boolean, withSelected?: boolean }} options
+ */
+async function newWindow({ incognito = false, withSelected = false } = {}) {
+    const items = withSelected ? selectedItems() : [];
+    const what = incognito ? 'private window' : 'window';
+    const text = withSelected
+        ? `Move ${items.length} selected tab(s) to a new ${what}. Name it to keep it saved (optional):`
+        : `New ${what}. Name it to keep it saved (optional):`;
+    const name = await promptDialog(text, 'Create', { placeholder: incognito ? 'Private windows are never saved' : 'Window name' });
+    if (name === null)
+        return;
+    const nameMap = new Name.NameMap();
+    for (const g of state.groups)
+        if (g.open)
+            nameMap.set(g.open.id, g.name);
+    const validName = Name.validify(name);
+    await browser.runtime.sendMessage({
+        type: 'managerNewWindow',
+        name: validName ? nameMap.uniquify(validName) : '',
+        incognito,
+        tabIds: items.filter(item => item.kind === 'tab').map(item => item.id),
+        bookmarkIds: items.filter(item => item.kind === 'bm').map(item => item.id),
+    }).catch(e => showStatus(`Could not create window: ${e.message}`));
+    // Saved tabs that moved out of this device's folders now live in the new window
+    for (const item of items)
+        if (item.kind === 'bm' && item.section.target)
+            await browser.bookmarks.remove(item.id).catch(() => {});
+    state.selected.clear();
+    updateSelectionUI();
 }
 
 
@@ -603,8 +806,7 @@ document.addEventListener('click', async event => {
         switch (action) {
             case 'focusWindow': return browser.windows.update(group.open.id, { focused: true });
             case 'reopen': return reopen(group);
-            case 'reopenAll': return reopen(group, true);
-            case 'deleteSaved': return deleteSaved(group);
+            case 'menu': return openMenu(groupMenuItems(group), $action);
         }
         return;
     }
@@ -644,6 +846,15 @@ document.addEventListener('click', async event => {
     }
 });
 
+document.addEventListener('contextmenu', event => {
+    const $head = /** @type {HTMLElement} */ (event.target).closest('.ghead');
+    const group = $head && !(/** @type {HTMLElement} */ (event.target).closest('input')) && groupsByKey.get($head.dataset.group);
+    if (!group)
+        return;
+    event.preventDefault();
+    openMenu(groupMenuItems(group), null, event.clientX, event.clientY);
+});
+
 document.addEventListener('dblclick', event => {
     const $name = /** @type {HTMLElement} */ (event.target).closest('.gname');
     const $head = $name?.closest('.ghead');
@@ -673,6 +884,17 @@ $search.addEventListener('input', () => {
     render();
 });
 $('closeSelected').addEventListener('click', () => closeItems(selectedItems()));
+$('moveSelected').addEventListener('click', () => newWindow({ withSelected: true }));
+$('clearSelected').addEventListener('click', () => { state.selected.clear(); updateSelectionUI(); });
+$('newWindow').addEventListener('click', () => newWindow());
+$('newPrivate').addEventListener('click', () => newWindow({ incognito: true }));
+$('settings').addEventListener('click', () => browser.runtime.openOptionsPage());
+$('help').addEventListener('click', () => browser.runtime.sendMessage({ type: 'help' }));
+$sort.addEventListener('change', () => {
+    state.sort = /** @type {SortMode} */ ($sort.value);
+    saveSort();
+    render();
+});
 $('openPage').addEventListener('click', () => browser.runtime.sendMessage({ type: 'openManager' }));
 $('openSidebar').addEventListener('click', () => browser.sidebarAction.open().catch(() => {}));
 
@@ -686,10 +908,23 @@ const DRAG_TYPE = 'application/x-live-sessions';
 /** @type {Item[]} */ let dragItems = [];
 /** @type {HTMLElement?} */ let $dropMarker = null;
 
+/** Window being dragged to a new place in the list. @type {Group?} */ let dragGroup = null;
+const GROUP_DRAG_TYPE = 'application/x-live-sessions-window';
+
 document.addEventListener('dragstart', event => {
-    const $row = /** @type {HTMLElement} */ (event.target).closest?.('.row');
-    if (!$row)
+    const $target = /** @type {HTMLElement} */ (event.target);
+    const $row = $target.closest?.('.row');
+    if (!$row) {
+        const $head = $target.closest?.('.ghead');
+        dragGroup = $head && !$target.closest('input') ? groupsByKey.get($head.dataset.group) ?? null : null;
+        if (!dragGroup)
+            return;
+        closeMenu();
+        state.dragging = true;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData(GROUP_DRAG_TYPE, dragGroup.key);
         return;
+    }
     const item = itemsByKey.get($row.dataset.key);
     dragItems = state.selected.has(item.key) ? selectedItems() : [item];
     // Keep on-screen order
@@ -704,11 +939,23 @@ document.addEventListener('dragstart', event => {
 document.addEventListener('dragend', () => {
     state.dragging = false;
     dragItems = [];
+    dragGroup = null;
     clearDropMarker();
     flushPendingRefresh();
 });
 
 document.addEventListener('dragover', event => {
+    if (dragGroup) {
+        const drop = groupDropTargetAt(event);
+        clearDropMarker();
+        if (!drop)
+            return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        $dropMarker = drop.$head;
+        $dropMarker.classList.add(drop.before ? 'dropBefore' : 'dropAfter');
+        return;
+    }
     if (!dragItems.length)
         return;
     const drop = dropTargetAt(event);
@@ -722,6 +969,19 @@ document.addEventListener('dragover', event => {
 });
 
 document.addEventListener('drop', async event => {
+    if (dragGroup) {
+        const drop = groupDropTargetAt(event);
+        clearDropMarker();
+        const group = dragGroup;
+        dragGroup = null;
+        state.dragging = false;
+        if (!drop)
+            return;
+        event.preventDefault();
+        moveGroup(group, drop.group, drop.before);
+        flushPendingRefresh();
+        return;
+    }
     if (!dragItems.length)
         return;
     const drop = dropTargetAt(event);
@@ -736,6 +996,39 @@ document.addEventListener('drop', async event => {
     state.selected.clear();
     refresh();
 });
+
+/**
+ * Where a dragged window would land: before or after another window of the same kind (open, closed or stashed).
+ * @param {DragEvent} event
+ * @returns {{ group: Group, before: boolean, $head: HTMLElement }?}
+ */
+function groupDropTargetAt(event) {
+    const $head = /** @type {HTMLElement} */ (event.target).closest?.('.ghead:not(.title)');
+    const group = $head && groupsByKey.get($head.dataset.group);
+    if (!group || group === dragGroup || categoryOf(group) !== categoryOf(dragGroup))
+        return null;
+    const rect = $head.getBoundingClientRect();
+    return { group, before: event.clientY < rect.top + rect.height / 2, $head };
+}
+
+/**
+ * Put a window before/after another in the list. Switches to custom order, starting from the order currently shown.
+ * @param {Group} group
+ * @param {Group} target
+ * @param {boolean} before
+ */
+function moveGroup(group, target, before) {
+    const shown = CATEGORY_HEADINGS.flatMap(([category]) => sortedGroups(category));
+    shown.splice(shown.indexOf(group), 1);
+    shown.splice(shown.indexOf(target) + (before ? 0 : 1), 0, group);
+    const shownKeys = shown.map(orderKey);
+    const shownSet = new Set(shownKeys);
+    state.order = [...shownKeys, ...state.order.filter(key => !shownSet.has(key))]; // Keep remembered places of windows not listed now
+    state.sort = 'custom';
+    saveOrder();
+    saveSort();
+    render();
+}
 
 function clearDropMarker() {
     $dropMarker?.classList.remove('dropBefore', 'dropAfter', 'dropInto');
@@ -843,30 +1136,149 @@ function hideStatus() {
 }
 
 /**
- * In-page confirm (window.confirm() is not available in the sidebar).
+ * In-page dialog (window.confirm()/prompt() are not available in the sidebar).
+ * @param {string} text
+ * @param {string} okLabel
+ * @param {{ input?: { value?: string, placeholder?: string }, danger?: boolean }} [options]
+ * @returns {Promise<string?>} - The input's value (or '' without an input) if OK was chosen; null if cancelled
+ */
+function showDialog(text, okLabel, { input, danger = false } = {}) {
+    const $dialog = $('dialog');
+    const $input = /** @type {HTMLInputElement} */ ($('dialogInput'));
+    const $ok = $('dialogOk');
+    $('dialogText').textContent = text;
+    $ok.textContent = okLabel;
+    $ok.classList.toggle('danger', danger);
+    $input.hidden = !input;
+    $input.value = input?.value ?? '';
+    $input.placeholder = input?.placeholder ?? '';
+    $dialog.hidden = false;
+    if (input) {
+        $input.focus();
+        $input.select();
+    } else {
+        $('dialogCancel').focus();
+    }
+    return new Promise(resolve => {
+        const close = result => {
+            $dialog.hidden = true;
+            $ok.onclick = $('dialogCancel').onclick = $input.onkeydown = null;
+            resolve(result);
+        };
+        $ok.onclick = () => close(input ? $input.value : '');
+        $('dialogCancel').onclick = () => close(null);
+        $input.onkeydown = event => {
+            if (event.key === 'Enter') close($input.value);
+            else if (event.key === 'Escape') close(null);
+            event.stopPropagation();
+        };
+    });
+}
+
+/**
  * @param {string} text
  * @param {string} okLabel
  * @returns {Promise<boolean>}
  */
-function confirmDialog(text, okLabel) {
-    const $dialog = $('dialog');
-    $('dialogText').textContent = text;
-    $('dialogOk').textContent = okLabel;
-    $dialog.hidden = false;
-    $('dialogCancel').focus();
-    return new Promise(resolve => {
-        const close = result => {
-            $dialog.hidden = true;
-            $('dialogOk').onclick = $('dialogCancel').onclick = null;
-            resolve(result);
-        };
-        $('dialogOk').onclick = () => close(true);
-        $('dialogCancel').onclick = () => close(false);
-    });
+const confirmDialog = async (text, okLabel) => (await showDialog(text, okLabel, { danger: true })) !== null;
+
+/**
+ * @param {string} text
+ * @param {string} okLabel
+ * @param {{ value?: string, placeholder?: string }} [input]
+ * @returns {Promise<string?>}
+ */
+const promptDialog = (text, okLabel, input = {}) => showDialog(text, okLabel, { input });
+
+
+// ─── Menu ───────────────────────────────────────────────────────────────────
+
+/**
+ * Show a small menu next to a button (or at a point, for right-click).
+ * @param {{ label: string, run: () => any, danger?: boolean }[]} items
+ * @param {HTMLElement?} $anchor
+ * @param {number} [x]
+ * @param {number} [y]
+ */
+function openMenu(items, $anchor, x = 0, y = 0) {
+    closeMenu();
+    const $menu = h('div', { id: 'menu', role: 'menu' });
+    for (const item of items) {
+        const $item = h('button', { type: 'button', role: 'menuitem', class: item.danger ? 'danger' : null, text: item.label });
+        $item.addEventListener('click', event => {
+            event.stopPropagation();
+            closeMenu();
+            Promise.resolve(item.run()).catch(e => showStatus(e.message));
+        });
+        $menu.append($item);
+    }
+    document.body.append($menu);
+    if ($anchor) {
+        const rect = $anchor.getBoundingClientRect();
+        x = rect.right;
+        y = rect.bottom + 2;
+        $menu.style.left = `${Math.max(4, x - $menu.offsetWidth)}px`;
+    } else {
+        $menu.style.left = `${Math.max(4, Math.min(x, innerWidth - $menu.offsetWidth - 4))}px`;
+    }
+    $menu.style.top = `${Math.max(4, Math.min(y, innerHeight - $menu.offsetHeight - 4))}px`;
+    $menu.querySelector('button')?.focus();
 }
 
+function closeMenu() {
+    $('menu')?.remove();
+}
 
-// ─── Expanded state (per viewer convenience) ────────────────────────────────
+document.addEventListener('mousedown', event => {
+    if (!(/** @type {HTMLElement} */ (event.target).closest('#menu')))
+        closeMenu();
+}, true);
+document.addEventListener('keydown', event => {
+    const $menu = $('menu');
+    if (!$menu)
+        return;
+    if (event.key === 'Escape') {
+        closeMenu();
+        event.stopImmediatePropagation();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const $items = [...$menu.querySelectorAll('button')];
+        const i = $items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+        $items[(i + (event.key === 'ArrowDown' ? 1 : -1) + $items.length) % $items.length].focus();
+        event.preventDefault();
+    }
+}, true);
+addEventListener('blur', closeMenu);
+$pane.addEventListener('scroll', closeMenu);
+
+
+// ─── Saved view settings (per viewer convenience) ───────────────────────────
+
+/** @returns {SortMode} */
+function readSort() {
+    const value = localStorage.getItem(SORT_KEY);
+    return SORT_MODES.includes(value) ? /** @type {SortMode} */ (value) : 'custom';
+}
+function saveSort() {
+    try {
+        localStorage.setItem(SORT_KEY, state.sort);
+    } catch {}
+}
+
+/** @returns {string[]} */
+function readOrder() {
+    try {
+        const order = JSON.parse(localStorage.getItem(ORDER_KEY));
+        return Array.isArray(order) ? order.filter(key => typeof key === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+function saveOrder() {
+    try {
+        localStorage.setItem(ORDER_KEY, JSON.stringify(state.order.slice(0, 1000)));
+    } catch {}
+}
+
 
 /** @returns {string[]} */
 function readExpanded() {
@@ -885,6 +1297,8 @@ function saveExpanded() {
 
 // ─── Start ──────────────────────────────────────────────────────────────────
 
+state.allowPrivate = await browser.extension.isAllowedIncognitoAccess().catch(() => false);
+$('newPrivate').hidden = !state.allowPrivate;
 await load();
 if (!state.expanded.size)
     state.expanded.add(`w:${state.currentWindowId}`); // First run: show this window's tabs
