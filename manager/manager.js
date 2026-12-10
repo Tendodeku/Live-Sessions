@@ -577,6 +577,7 @@ function groupHeader(group, { nav, title, expanded } = {}) {
 
     return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null },
         h('span', { class: 'caret', text: '▸' }),
+        h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
         h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
@@ -585,6 +586,21 @@ function groupHeader(group, { nav, title, expanded } = {}) {
         actions,
     );
 }
+
+/**
+ * Coloured state dot, as in the toolbar panel.
+ * @param {Group} group
+ * @returns {string}
+ */
+function dotClass(group) {
+    if (group.open) return group.open.incognito ? 'private' : group.name ? 'saved' : 'unsaved';
+    if (group.importFolder) return 'imported';
+    if (group.loose) return 'loose';
+    if (group.stashed) return group.meta.woke ? 'stashed woke' : 'stashed';
+    return group.ownFolder ? 'closed' : 'remote';
+}
+/** @param {Group} group @returns {string} */
+const dotTitle = group => ({ private: 'Open, private (not saved)', saved: 'Open and saved', unsaved: 'Open, not named', imported: 'Needs setup', loose: 'Closed, not named', stashed: 'Stashed', closed: 'Closed, saved', remote: 'On another computer' })[dotClass(group).split(' ')[0]];
 
 /**
  * Days left before a closed (not stashed) window goes to the Recycle bin, or null if it doesn't expire.

@@ -105,6 +105,9 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - User decision: every keep time is a number of days, up to 365, including the Recycle bin; stashed windows get one too.
 - Claude's decisions: Settings has three number fields (0–365, whole days; values are clamped when saved and when read, `clampDays` in `sessions.js`): closed windows (`closed_expire_days`, default 14, 0 = never), stashed windows (`stashed_expire_days`, default 0 = never, so stashes stay kept unless the user opts in), Recycle bin (`trash_keep_days`, default 30, 0 = until emptied). An emptied field goes back to its default. Stashed clock = time stashed (`ls:closed` times are set on stash, Move to Stashed, keep-as-stashed, and when a snooze ends with "notify"); a snoozed stash never expires while its snooze is pending. "goes in Nd" tags show for stashed windows too when their setting is on.
 
+### Colour in the sidebar and full page (user request, 2026-12-09)
+- The manager uses the toolbar panel's palette: teal-blue gradient top bar with the logo (and name on the full page), state dots before every window (green saved, grey unnamed, purple private, green ring closed, grey ring unnamed-closed, blue dashed stashed, blue filled "back", dotted other computer, amber needs setup), coloured section chips (Open teal, Needs setup amber, Stashed blue, Closed green, Recycle bin rose), the current window highlighted like the panel's "This window" card, count pills, teal Go/Open buttons, a coloured line beside an expanded window's tabs. Light and dark both covered.
+
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
 - Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.

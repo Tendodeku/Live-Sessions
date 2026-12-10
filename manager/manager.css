@@ -4,8 +4,25 @@
     --row-height: 28px;
     --radius: 6px;
     --import-color: #b35c00;
+    /* Colours shared with the toolbar panel */
+    --saved: #2fb344;
+    --unsaved: #9aa0a6;
+    --private: #a855f7;
+    --teal: #0d9488;
+    --blue: #2563eb;
+    --rose: #e11d48;
+    --card-bg: linear-gradient(135deg, rgb(45 212 191 / .14), rgb(96 165 250 / .14));
+    --card-border: rgb(45 212 191 / .45);
+    --top-bg: linear-gradient(135deg, rgb(45 212 191 / .16), rgb(96 165 250 / .16) 60%, rgb(168 85 247 / .10));
 }
-body.dark { --import-color: #ffb454; }
+body.dark {
+    --import-color: #ffb454;
+    --teal: #2dd4bf;
+    --blue: #60a5fa;
+    --rose: #fb7185;
+    --card-bg: linear-gradient(135deg, rgb(45 212 191 / .12), rgb(96 165 250 / .12));
+    --top-bg: linear-gradient(135deg, rgb(45 212 191 / .13), rgb(96 165 250 / .12) 60%, rgb(168 85 247 / .08));
+}
 
 * { box-sizing: border-box; }
 
@@ -475,3 +492,79 @@ body.sidebar .host { display: none; }
 .emptySection { margin: 0 6px 6px 22px; font-size: 12px; color: var(--muted-text-color); font-style: italic; }
 .binBar { display: flex; align-items: center; justify-content: space-between; margin: 0 6px 6px 22px; }
 .emptyBin { font-size: 12px; padding: 1px 8px; }
+
+/* ─── Colour, matching the toolbar panel ─────────────────────────────────── */
+
+#top { background: var(--top-bg); border-bottom-color: var(--card-border); }
+#top .logo { flex: none; }
+#top .brand { flex: none; font-weight: 700; letter-spacing: .01em; }
+body.sidebar #top .brand { display: none; }
+#search:focus, #sort:focus { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+#newWindow { border-color: var(--card-border); background: color-mix(in srgb, var(--teal) 16%, var(--popup-row-color)); font-weight: 600; }
+#newWindow:hover { background: color-mix(in srgb, var(--teal) 26%, var(--popup-row-color)); }
+#newPrivate { border-color: color-mix(in srgb, var(--private) 55%, transparent); color: var(--private-text-color); }
+
+/* State dots */
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--unsaved); }
+.dot.saved { background: var(--saved); box-shadow: 0 0 0 3px rgb(47 179 68 / .2); }
+.dot.private { background: var(--private); }
+.dot.closed { background: none; border: 2px solid var(--saved); }
+.dot.loose { background: none; border: 2px solid var(--unsaved); }
+.dot.stashed { background: none; border: 2px dashed var(--blue); }
+.dot.stashed.woke { background: var(--blue); border-style: solid; }
+.dot.remote { background: none; border: 2px dotted var(--unsaved); }
+.dot.imported { background: var(--import-color); }
+
+/* Section headings: a coloured chip and tint per list */
+.listHeading .secText::before, .listHeading .trashToggle::after {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 2px;
+    background: var(--sec-color, var(--muted-text-color));
+    vertical-align: 0;
+}
+.listHeading .trashToggle::after { display: none; }
+.listHeading[data-category=open] { --sec-color: var(--teal); color: var(--teal); }
+.listHeading[data-category=imported] { --sec-color: var(--import-color); color: var(--import-color); }
+.listHeading[data-category=stashed] { --sec-color: var(--blue); color: var(--blue); }
+.listHeading[data-category=closed] { --sec-color: var(--saved); color: color-mix(in srgb, var(--saved) 80%, var(--text-color)); }
+.listHeading[data-category=bin] { --sec-color: var(--rose); color: var(--rose); }
+.listHeading[data-category=bin] .trashToggle { color: inherit; }
+
+/* Window rows */
+.ghead { border: 1px solid transparent; }
+.ghead.current {
+    background: var(--card-bg);
+    border-color: var(--card-border);
+}
+.ghead.current:hover { background: var(--card-bg); filter: brightness(1.06); }
+body.wide .ghead.active { background: var(--card-bg); border-color: var(--card-border); }
+.ghead.stashed .gname { color: color-mix(in srgb, var(--blue) 35%, var(--text-color)); }
+.ghead.private .dot { box-shadow: 0 0 0 3px rgb(168 85 247 / .2); }
+.gcount {
+    min-width: 22px;
+    padding: 0 6px;
+    border-radius: 9px;
+    text-align: center;
+    background: var(--popup-row-color);
+}
+.ghead.current .gcount { background: color-mix(in srgb, var(--teal) 22%, transparent); color: var(--text-color); }
+.gactions button[data-action=focusWindow], .gactions button[data-action=reopen] {
+    border-color: color-mix(in srgb, var(--teal) 55%, transparent);
+    background: color-mix(in srgb, var(--teal) 14%, var(--popup-row-color));
+}
+.gactions button[data-action=focusWindow]:hover, .gactions button[data-action=reopen]:hover {
+    background: color-mix(in srgb, var(--teal) 26%, var(--popup-row-color));
+}
+.ghead.expanded + .gbody { border-left: 2px solid color-mix(in srgb, var(--teal) 45%, transparent); padding-left: 4px; margin-left: 13px; }
+.ghead.stashed.expanded + .gbody { border-left-color: color-mix(in srgb, var(--blue) 45%, transparent); }
+.ghead.closed.expanded + .gbody { border-left-color: color-mix(in srgb, var(--saved) 45%, transparent); }
+.row.active { background: color-mix(in srgb, var(--teal) 10%, transparent); }
+.row.active:hover { background: color-mix(in srgb, var(--teal) 18%, transparent); }
+.tag.back { background: var(--blue); }
+.trashRow .gactions button:not(.more) { border-color: color-mix(in srgb, var(--teal) 55%, transparent); background: color-mix(in srgb, var(--teal) 14%, var(--popup-row-color)); }
+.emptyBin { border-color: color-mix(in srgb, var(--rose) 55%, transparent); color: var(--rose); }
+body.wide #nav { background: linear-gradient(180deg, rgb(45 212 191 / .06), rgb(96 165 250 / .05)); border-right-color: var(--card-border); }
