@@ -33,10 +33,10 @@
     --muted-text-color: #ccc;
     --private-text-color: #f6f;
     --samp-text-color: #33333b;
-    --page-bg-color: var(--dark-bg, #070707);
-    --popup-field-color: color-mix(in srgb, #fff 7%, var(--dark-bg, #070707));
-    --popup-row-color: color-mix(in srgb, #fff 12%, var(--dark-bg, #070707));
-    --popup-hover-row-color: color-mix(in srgb, #fff 18%, var(--dark-bg, #070707));
+    --page-bg-color: #23222b;
+    --popup-field-color: #23222b;
+    --popup-row-color: #42414d;
+    --popup-hover-row-color: #52525e;
     --popup-border-color: #333;
     --popup-hover-button-color: #666;
 }
