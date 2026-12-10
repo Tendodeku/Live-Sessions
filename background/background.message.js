@@ -279,7 +279,7 @@ const INTERNAL = {
     /** Open kept tabs (from a closed unnamed window), keeping each tab's container. */
     mirrorOpenLinks: ({ links, windowId, index, activate }) => Mirror.openLinks(links, windowId, index, activate).then(tabs => tabs.length),
     /** Another computer folder is really this computer's: merge it in. */
-    mirrorMergeDevice: ({ folderId }) => Mirror.mergeDeviceFolder(folderId),
+    mirrorMergeDevice: ({ folderId }) => Mirror.adoptDeviceFolder(folderId),
 
     /** @param {{ sourceFolderId: BNodeId, windowId?: WindowId, folderId?: BNodeId }} request */
     mirrorMerge: ({ sourceFolderId, windowId, folderId }) => Mirror.mergeFrom(sourceFolderId, { windowId, folderId }),

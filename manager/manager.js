@@ -805,9 +805,9 @@ function sameComputerItems(group) {
     return group.others.map(({ device, folder }) => ({
         label: `“${device}” is this computer…`,
         run: async () => {
-            if (!await confirmDialog(`Treat "${device}" as this computer? Its windows move into this computer's folder. Windows that are already here are older copies and go to the Recycle bin, where you can restore them.`, 'Merge'))
+            if (!await confirmDialog(`Treat "${device}" as this computer? Its windows become this computer's again. Where both have the same window, the older copy goes to the Recycle bin, where you can restore it.`, 'Merge'))
                 return;
-            runBg({ type: 'mirrorMergeDevice', folderId: folder.parentId }, result => `Merged "${device}" into this computer: ${result?.moved ?? 0} window(s) moved, ${result?.binned ?? 0} older copies in the Recycle bin`);
+            runBg({ type: 'mirrorMergeDevice', folderId: folder.parentId }, result => `This computer is "${result?.name ?? device}": ${result?.moved ?? 0} window(s) moved, ${result?.binned ?? 0} older copies in the Recycle bin`);
         },
     }));
 }

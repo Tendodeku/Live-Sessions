@@ -130,6 +130,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - Tabs dragged from Firefox's tab bar can be dropped on any window in the list, stashed ones included: the dragged tab is found among selected tabs by address, then moves or is saved and closed. The list scrolls when dragging near its edges.
   - Minimized windows have a teal dot (filled when named, ring when not); green stays for windows on screen, grey for unnamed. 1.7.5: they sit at the bottom of Open windows under a small "Minimized" label (a separate list looked like another section; user feedback).
   - Not doing whole-browser or periodic snapshots: the user only wanted live saving from Tab Session Manager.
+- 1.7.6: after a reinstall Live Sessions' storage is empty, so it made a new computer folder with a made-up name ("Windows (c4a7)") and showed the old one as another computer (seen in the user's Waterfox profile). Now, on start-up it looks for this computer's old folder: one holding a window whose lsid (kept by Firefox with the window) belongs to a window open here, or, while the name is made up, one holding most of the named windows open here. It takes that folder back with its name; anything saved meanwhile moves in, and where both have a window the old folder's copy goes to the Recycle bin. The ⋯ menu item does the same.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

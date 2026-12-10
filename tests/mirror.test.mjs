@@ -138,7 +138,7 @@ globalThis.browser = {
             };
         };
         const local = area(), session = area(), onChanged = ev();
-        const wrap = (a, name) => ({ ...a, set: async obj => { const c = await a.set(obj); onChanged.fire(c, name); } });
+        const wrap = (a, name) => ({ ...a, set: async obj => { const c = await a.set(obj); browser.storage.onChanged.fire(c, name); } }); // The current listeners (tests swap them on restart)
         return { local: wrap(local, 'local'), session: wrap(session, 'session'), onChanged, _local: local };
     })(),
     runtime: { getPlatformInfo: async () => ({ os: 'win' }), getURL: p => `moz-extension://x/${p}`, getManifest: () => ({ name: 'Live Sessions' }), sendMessage: async () => true },
@@ -804,6 +804,25 @@ await test('an older folder of this computer merges in: duplicates to the Recycl
     assert.ok(!B.nodes.has(old.id), 'emptied folder removed');
     assert.ok((await History.getTrash()).some(e => e.name === existingName));
     await assert.rejects(Mirror2.mergeDeviceFolder(device().id));
+});
+
+await test('after a reinstall (made-up computer name) the old computer folder is taken back, with its name', async () => {
+    await browser.storage.local.set({ mirror_device_name: 'Windows (abcd)' });
+    await sleep(300);
+    const fresh = device();
+    assert.equal(fresh.title, 'Windows (abcd)');
+    const old = await bookmarks.create({ parentId: root().id, title: 'Old PC' });
+    const kept = await bookmarks.create({ parentId: old.id, title: 'Kept window {"lsid":"keptold001"}' });
+    const freshCount = windowFolders().length;
+    const result = await Mirror2.adoptDeviceFolder(old.id);
+    assert.equal(result.name, 'Old PC');
+    assert.equal((await browser.storage.local.get('mirror_device_name')).mirror_device_name, 'Old PC');
+    assert.ok(!B.nodes.has(fresh.id), 'the made-up folder is emptied and removed');
+    assert.equal((await browser.storage.local.get('_mirror_device_folder_id'))._mirror_device_folder_id, old.id);
+    assert.ok(kids(old.id).some(n => n.id === kept.id));
+    assert.ok(kids(old.id).filter(n => n.type === 'folder').length >= freshCount, 'windows saved meanwhile moved in');
+    await browser.storage.local.set({ mirror_device_name: 'Desktop' });
+    await sleep(300);
 });
 
 await test('the Live Sessions folder is found wherever it is moved', async () => {

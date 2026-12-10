@@ -91,6 +91,7 @@ function waitUntilSettled() {
 async function onSettled() {
     settled = true;
     console.info('Mirror: startup settled, mirroring named windows');
+    await findOwnOldFolder().catch(e => console.warn('Mirror: cannot look for this computer’s old folder', e));
     // Oldest windows first, so if two windows claim the same lsid, the newer one gets a fresh lsid
     const windows = (await browser.windows.getAll()).sort((a, b) => a.id - b.id);
     for (const window of windows) {
@@ -510,6 +511,8 @@ async function renameDeviceFolder(name) {
     if (!name || !settled)
         return;
     await browser.storage.session.set({ mirror_device_name: name });
+    if (!await getNode(await getDeviceFolderId()))
+        deviceFolderIdPromise = null; // Removed (e.g. merged into another): look it up again
     const folderId = await getDeviceFolderId();
     await browser.bookmarks.update(folderId, { title: name });
     await mergeSameNameDevices().catch(e => console.warn('Mirror: cannot merge an older folder of this computer', e));
@@ -528,6 +531,61 @@ async function mergeSameNameDevices() {
             await mergeDeviceFolder(folder.id);
 }
 
+/** A made-up name from first run, e.g. "Windows (c4a7)": the user hasn't named this computer (or its settings were lost). */
+const isMadeUpName = name => /^(Windows|Mac|Linux|Computer) \([0-9a-f]{4}\)$/.test(`${name}`.trim());
+
+/**
+ * After a reinstall, Live Sessions' settings are gone and it starts a new computer folder with a made-up name.
+ * Find this computer's old folder and take it back:
+ * - a folder holding a window whose id (kept by Firefox with the window) belongs to a window open here, or
+ * - while this computer has a made-up name: a folder holding most of the named windows open here.
+ */
+async function findOwnOldFolder() {
+    const [rootId, deviceFolderId] = [await findOrCreateRootFolder(), await getDeviceFolderId()];
+    const [device] = await browser.bookmarks.get(deviceFolderId);
+    const windows = (await browser.windows.getAll()).filter(isMirrorable);
+    const lsids = new Set((await Promise.all(windows.map(w => browser.sessions.getWindowValue(w.id, LSID_KEY).catch(() => null)))).filter(Boolean));
+    const names = new Set((await Promise.all(windows.map(w => Name.load(w.id).catch(() => '')))).filter(Boolean).map(n => n.trim().toLowerCase()));
+    let best = null, bestScore = 0;
+    for (const folder of await browser.bookmarks.getChildren(rootId)) {
+        if (folder.type !== 'folder' || folder.id === deviceFolderId)
+            continue;
+        const windowFolders = (await browser.bookmarks.getChildren(folder.id)).filter(node => node.type === 'folder').map(node => parseFolderTitle(node.title));
+        if (windowFolders.some(([, lsid]) => lsid && lsids.has(lsid))) {
+            best = folder;
+            break;
+        }
+        if (isMadeUpName(device.title) && names.size) {
+            const score = windowFolders.filter(([name]) => names.has(name.trim().toLowerCase())).length / names.size;
+            if (score > 0.5 && score > bestScore)
+                [best, bestScore] = [folder, score];
+        }
+    }
+    if (best)
+        await adoptDeviceFolder(best.id);
+}
+
+/**
+ * Another computer folder is really this computer's. If this computer has a made-up name, it takes the old folder
+ * back (and its name); otherwise the old folder's windows are merged into this computer's folder.
+ * @param {BNodeId} folderId
+ * @returns {Promise<{ moved: number, binned: number, name: string }>}
+ */
+export async function adoptDeviceFolder(folderId) {
+    const deviceFolderId = await getDeviceFolderId();
+    const [[device], [old]] = await Promise.all([browser.bookmarks.get(deviceFolderId), browser.bookmarks.get(folderId)]);
+    if (!isMadeUpName(device.title))
+        return { ...await mergeDeviceFolder(folderId), name: device.title };
+    // Become the old folder again: it's this computer's folder, with its name; anything saved meanwhile moves into it
+    await Storage.set({ _mirror_device_folder_id: old.id });
+    await browser.storage.session.set({ mirror_device_name: old.title });
+    deviceFolderIdPromise = Promise.resolve(old.id);
+    await Storage.set({ mirror_device_name: old.title });
+    const result = await mergeDeviceFolder(device.id, { incomingIsNewer: true });
+    console.info(`Mirror: this computer is "${old.title}" again (its folder was found after a reinstall)`);
+    return { ...result, name: old.title };
+}
+
 /**
  * Treat another computer folder as this computer's: its windows move into this computer's folder. Windows this
  * computer already has (same lsid or same name) are older copies; they go to the Recycle bin, where they can be
@@ -535,21 +593,35 @@ async function mergeSameNameDevices() {
  * @param {BNodeId} folderId - A folder directly inside Live Sessions
  * @returns {Promise<{ moved: number, binned: number }>}
  */
-export async function mergeDeviceFolder(folderId) {
+export async function mergeDeviceFolder(folderId, { incomingIsNewer = false } = {}) {
     const [rootId, deviceFolderId] = [await findOrCreateRootFolder(), await getDeviceFolderId()];
     const folder = await getNode(folderId);
     if (folder?.type !== 'folder' || folder.parentId !== rootId || folder.id === deviceFolderId)
         throw new Error('Not another computer folder');
-    const mine = (await browser.bookmarks.getChildren(deviceFolderId)).filter(node => node.type === 'folder').map(node => parseFolderTitle(node.title));
-    const lsids = new Set(mine.map(([, lsid]) => lsid).filter(Boolean));
-    const names = new Set(mine.map(([name]) => name.trim().toLowerCase()));
     let moved = 0, binned = 0;
-    for (const child of await browser.bookmarks.getChildren(folderId)) {
-        const [name, lsid] = child.type === 'folder' ? parseFolderTitle(child.title) : ['', null];
-        if (child.type === 'folder' && ((lsid && lsids.has(lsid)) || names.has(name.trim().toLowerCase()))) {
-            await History.deleteFolder(child.id, name);
-            binned++;
-        } else {
+    // A few passes, in case a window is being saved into the old folder while this runs
+    for (let pass = 0; pass < 3; pass++) {
+        const children = await browser.bookmarks.getChildren(folderId);
+        if (!children.length)
+            break;
+        const mine = (await browser.bookmarks.getChildren(deviceFolderId)).filter(node => node.type === 'folder');
+        const match = (name, lsid) => mine.find(node => {
+            const [n, l] = parseFolderTitle(node.title);
+            return (lsid && l === lsid) || n.trim().toLowerCase() === name.trim().toLowerCase();
+        });
+        for (const child of children) {
+            const [name, lsid] = child.type === 'folder' ? parseFolderTitle(child.title) : ['', null];
+            const same = child.type === 'folder' ? match(name, lsid) : null;
+            if (same && !incomingIsNewer) {
+                await History.deleteFolder(child.id, name); // Older copy of a window this computer has
+                binned++;
+                continue;
+            }
+            if (same) {
+                await History.deleteFolder(same.id, parseFolderTitle(same.title)[0]); // The old folder's copy is the older one
+                mine.splice(mine.indexOf(same), 1);
+                binned++;
+            }
             await browser.bookmarks.move(child.id, { parentId: deviceFolderId });
             moved++;
         }
