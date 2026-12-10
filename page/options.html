@@ -115,6 +115,27 @@
           <label><input class="setting" type="radio" name="theme" value="light"> <span>Light</span></label>
           <label><input class="setting" type="radio" name="theme" value="dark"> <span>Dark</span></label>
         </div>
+        <div class="flex">
+          <label for="look">Look:</label>
+          <select class="setting" name="look" id="look">
+            <option value="accent">One accent: a single colour for headings and the window you're in</option>
+            <option value="quiet">Quiet: greys only</option>
+            <option value="panels">Soft panels: each list in its own box</option>
+          </select>
+        </div>
+        <div class="flex">
+          <label for="dark_bg">Dark background:</label>
+          <select class="setting" name="dark_bg" id="dark_bg">
+            <option value="black">Pure black</option>
+            <option value="deep">Deep black</option>
+            <option value="soft">Soft black</option>
+          </select>
+        </div>
+        <div class="flex">
+          <label for="accent">Accent colour:</label>
+          <input class="setting" type="color" name="accent" id="accent">
+          <button type="button" id="accentReset" title="Back to the default red">Reset</button>
+        </div>
         <label><input class="setting" type="checkbox" name="open_help_on_update"> <span>Open Help page after every Live Sessions update
           <br><small>Excluding patch updates</small>
         </span></label>

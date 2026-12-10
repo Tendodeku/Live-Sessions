@@ -114,6 +114,12 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - Stash windows: stashing sets `keep` in the folder's title data. A window with `keep` goes back to Stashed whenever it's closed; ordinary named windows still go to Closed. ⋯ → "Back to Stashed when closed" toggles it; moving a window to Closed clears it. (The user first asked for all named windows to go to Stashed, then chose this.)
 - Look: "card catalogue", taken from the icon. Section headings are coloured tabs on a rule (Open teal, Needs setup amber, Stashed blue, Closed green-grey, Recycle bin red), sentence case. Each window has a state edge in the same colours and a gold bookmark ribbon when it's kept in bookmarks. The current window is a raised card with an offset dark outline. Tags are separate chips. Keyboard: window headers are focusable; arrows, Enter, Space, Ctrl+Space, context-menu key.
 
+### Looks (user request, 2026-12-09) — 1.6.0
+- The user rejected the card-catalogue look (blue-ish dark, too busy). They picked Quiet, One accent and Soft panels from mockups, a red accent, small state dots, and a black dark mode that can be changed (pure black too harsh for every day, near black too light).
+- Settings: `look` ('accent' default, 'quiet', 'panels'), `dark_bg` ('deep' #070707 default, 'black' #000, 'soft' #101010), `accent` (colour, #e5484d default). `theme.js` applies them as body classes and CSS variables on every page and follows changes live.
+- Right-click → Live Sessions → **Move tab and go to** (user request): moves the tab(s) and switches to that window; a closed saved window gets the tab saved into it, then reopens.
+- Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
+
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
 - Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.

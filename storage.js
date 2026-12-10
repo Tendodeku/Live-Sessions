@@ -47,6 +47,9 @@ export const STORED_PROPS = {
     snooze_action: 'reopen', // When a stash's snooze ends: 'reopen' it, or 'notify' only
 
     theme: '',
+    look: 'accent', // Sidebar, panel and full page look: 'quiet' (grey only), 'accent' (one colour), 'panels' (grouped boxes)
+    dark_bg: 'deep', // Dark background: 'black' (pure), 'deep' (almost black), 'soft' (near black)
+    accent: '#e5484d', // Accent colour for the 'accent' look (and selection in the others)
     compact_popup: false,
     open_help_on_update: true,
 

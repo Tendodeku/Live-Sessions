@@ -177,7 +177,7 @@
             }
           },
         },
-        storage: (() => { const d = {}, onChanged = ev(); return { onChanged, local: { get: async k => (k ? { [k]: d[k] } : { ...d }), set: async o => { const c = {}; for (const [k, v] of Object.entries(o)) { c[k] = { newValue: v }; d[k] = v; } onChanged.fire(c, 'local'); } }, session: { set: async () => {} } }; })(),
+        storage: (() => { const d = {}, onChanged = ev(); return { onChanged, local: { get: async k => (Array.isArray(k) ? Object.fromEntries(k.map(x => [x, d[x]])) : k ? { [k]: d[k] } : { ...d }), set: async o => { const c = {}; for (const [k, v] of Object.entries(o)) { c[k] = { newValue: v }; d[k] = v; } onChanged.fire(c, 'local'); } }, session: { set: async () => {} } }; })(),
         sidebarAction: { open: async () => log('open sidebar') },
         extension: { isAllowedIncognitoAccess: async () => true },
       };
@@ -197,7 +197,7 @@
       Object.assign(document.body.dataset, doc.body.dataset);
       doc.querySelectorAll('script').forEach($s => $s.remove());
       document.body.innerHTML = doc.body.innerHTML;
-      await import('../theme.js');
+      await import(`../theme.js?${Date.now()}`);
       await import(`./manager.js?${Date.now()}`);
     </script>
   </body>

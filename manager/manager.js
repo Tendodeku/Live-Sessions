@@ -396,16 +396,17 @@ function render() {
         // Left: window list. Right: the selected window, or all search matches
         for (const [category, heading, list] of lists) {
             if (category === 'bin') {
-                if (!query) $nav.append(trashBlock());
+                if (!query) $nav.append(listBox(category, trashBlock()));
                 continue;
             }
             if (!list.length && (query || category === 'imported'))
                 continue;
-            $nav.append(listHeading(category, heading));
+            const $box = listBox(category, listHeading(category, heading));
             if (!list.length)
-                $nav.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
+                $box.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group } of list)
-                $nav.append(groupHeader(group, { nav: true }));
+                $box.append(groupHeader(group, { nav: true }));
+            $nav.append($box);
         }
         const shown = query ? visible : visible.filter(({ group }) => group.key === state.activeGroupKey);
         for (const { group, filter } of shown) {
@@ -416,26 +417,34 @@ function render() {
     } else {
         for (const [category, heading, list] of lists) {
             if (category === 'bin') {
-                if (!query) $pane.append(trashBlock());
+                if (!query) $pane.append(listBox(category, trashBlock()));
                 continue;
             }
             if (!list.length && (query || category === 'imported'))
                 continue;
-            $pane.append(listHeading(category, heading));
+            const $box = listBox(category, listHeading(category, heading));
             if (!list.length)
-                $pane.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
+                $box.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group, filter } of list) {
                 const expanded = query ? true : state.expanded.has(group.key);
-                $pane.append(groupHeader(group, { expanded }));
+                $box.append(groupHeader(group, { expanded }));
                 if (expanded)
-                    $pane.append(groupBody(group, filter));
+                    $box.append(groupBody(group, filter));
             }
+            $pane.append($box);
         }
         if (!visible.length)
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     }
     updateSelectionUI();
 }
+
+/**
+ * One list (its heading and windows), so the "Soft panels" look can box it.
+ * @param {Section} category
+ * @param {Node} first
+ */
+const listBox = (category, first) => h('div', { class: 'listBox', dataset: { list: category } }, first);
 
 const EMPTY_TEXT = { open: 'No open windows', stashed: 'Nothing stashed. Stash a window to keep it for later.', closed: 'Windows you close show up here.', imported: '' };
 
@@ -1338,8 +1347,6 @@ function toolsMenuItems() {
         { label: 'Export backup', run: exportBackup },
         { label: 'Import backup…', run: importBackup },
     ];
-    if (IS_PANEL)
-        items.push({ label: 'Help', run: () => browser.runtime.sendMessage({ type: 'help' }).then(doneInPanel) });
     if (state.trash.length) {
         items.push({ label: 'Empty Recycle bin…', danger: true, run: emptyBin });
     }

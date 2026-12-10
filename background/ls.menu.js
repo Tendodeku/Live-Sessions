@@ -27,6 +27,7 @@ export function init() {
     browser.menus.create({ id: PARENT, contexts: CONTEXTS, title: '&Live Sessions', icons: { 16: 'icons/live-sessions.svg' } });
 
     create({ id: 'ls-move', contexts: TAB_CONTEXTS, title: '&Move tab to' });
+    create({ id: 'ls-bring', contexts: TAB_CONTEXTS, title: 'Move tab and &go to' });
     create({ id: 'ls-link', contexts: ['link'], title: 'Open &link in' });
     create({ id: 'ls-sep1', contexts: CONTEXTS, type: 'separator' });
 
@@ -45,7 +46,7 @@ export function init() {
     create({ id: 'ls-page', contexts: CONTEXTS, title: 'Open &full page' });
 
     // Placeholders so the submenus exist (and don't resize) before their first population
-    for (const parentId of ['ls-move', 'ls-link', 'ls-open', 'ls-merge', 'ls-snooze'])
+    for (const parentId of ['ls-move', 'ls-bring', 'ls-link', 'ls-open', 'ls-merge', 'ls-snooze'])
         addDynamic({ parentId, id: `${parentId}:-`, title: '…', enabled: false });
 }
 
@@ -84,6 +85,7 @@ export async function handleShow(info, tab) {
     const incognito = !!tab?.incognito;
     const count = targets.length;
     browser.menus.update('ls-move', { title: count > 1 ? `&Move ${count} tabs to` : '&Move tab to' });
+    browser.menus.update('ls-bring', { title: count > 1 ? `Move ${count} tabs and &go to` : 'Move tab and &go to' });
     browser.menus.update('ls-name', { title: windowName ? `&Rename "${windowName}"…` : '&Name this window…' });
     browser.menus.update('ls-stash', { enabled: !incognito });
     browser.menus.update('ls-snooze', { enabled: !incognito });
@@ -96,7 +98,7 @@ export async function handleShow(info, tab) {
     browser.menus.update('ls-dupNamed', { enabled: !incognito });
 
     // Move tab to / Open link in: open windows, then saved windows, then new windows
-    for (const [parentId, verb] of [['ls-move', 'move'], ['ls-link', 'link']]) {
+    for (const [parentId, verb] of [['ls-move', 'move'], ['ls-bring', 'bring'], ['ls-link', 'link']]) {
         for (const { id, title, isPrivate } of others)
             addDynamic({ parentId, id: `${parentId}:w:${id}`, title, ...(isPrivate ? { icons: PRIVATE_ICON } : {}) });
         if (!incognito && saved.length) {
@@ -111,6 +113,8 @@ export async function handleShow(info, tab) {
             addDynamic({ parentId, id: `${parentId}:newNamed`, title: 'New &saved window…' });
         if (verb === 'move' && others.length)
             addDynamic({ parentId, id: `${parentId}:hint`, title: 'Tip: hold Shift to go with the tab', enabled: false });
+        if (verb === 'bring' && !incognito && saved.length)
+            addDynamic({ parentId, id: `${parentId}:hint`, title: 'A closed window reopens with the tab in it', enabled: false });
     }
 
     // Merge this window into another (open, or saved on this computer)
@@ -259,6 +263,8 @@ export async function handleClick(info, tab) {
         case 'ls-move':
         case 'ls-link':
             return handleSend(base === 'ls-link', kind, target, info, tab);
+        case 'ls-bring':
+            return handleSend(false, kind, target, { ...info, modifiers: [...new Set([...info.modifiers, BRING])] }, tab);
     }
     return false;
 }
@@ -288,6 +294,8 @@ async function handleSend(isLink, kind, target, info, tab) {
         }
         case 'f':
             await Mirror.saveToFolder(target, link ? { links: [link] } : { tabIds: tabs.map(t => t.id) });
+            if (info.modifiers.includes(BRING))
+                await Mirror.reopen([target]); // Go with it: the saved window opens, with the tab in it
             return true;
         case 'new':
             if (link) {

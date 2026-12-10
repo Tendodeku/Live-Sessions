@@ -1,3 +1,28 @@
 /** @param {string} theme @returns {boolean} */
 export const isDark = theme => (theme === 'dark') || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-browser.storage.local.get('theme').then(({ theme }) => document.body.classList.toggle('dark', isDark(theme)));
+
+const LOOKS = ['quiet', 'accent', 'panels'];
+const DARK_BGS = { black: '#000000', deep: '#070707', soft: '#101010' };
+const DEFAULT_ACCENT = '#e5484d';
+
+/**
+ * Apply the theme (light/dark), the look, the dark background and the accent colour to this page.
+ * @param {{ theme?: string, look?: string, dark_bg?: string, accent?: string }} settings
+ */
+function apply({ theme, look, dark_bg, accent }) {
+    const body = document.body;
+    body.classList.toggle('dark', isDark(theme));
+    for (const name of LOOKS)
+        body.classList.toggle(`look-${name}`, name === (LOOKS.includes(look) ? look : 'accent'));
+    body.style.setProperty('--dark-bg', DARK_BGS[dark_bg] ?? DARK_BGS.deep);
+    body.style.setProperty('--accent', /^#[0-9a-f]{6}$/i.test(accent ?? '') ? accent : DEFAULT_ACCENT);
+}
+
+const KEYS = ['theme', 'look', 'dark_bg', 'accent'];
+const load = () => browser.storage.local.get(KEYS).then(apply);
+load();
+browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && KEYS.some(key => key in changes))
+        load();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', load);

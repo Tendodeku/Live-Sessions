@@ -327,4 +327,8 @@ function onFormClicked({ target: $el }) {
 init();
 browser.permissions.onRemoved.addListener(onPermissionRemoved);
 $form.addEventListener('change', onFieldChanged);
+document.getElementById('accentReset')?.addEventListener('click', () => {
+    $form.accent.value = '#e5484d';
+    $form.accent.dispatchEvent(new Event('change', { bubbles: true }));
+});
 $form.addEventListener('click', onFormClicked);

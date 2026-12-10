@@ -12,11 +12,7 @@
   <body>
     <header id="top">
       <div class="bar">
-        <img class="logo" src="../icons/live-sessions.svg" width="20" height="20" alt="">
-        <span class="brand">Live Sessions</span>
         <input id="search" type="search" placeholder="Search all tabs" autocomplete="off" aria-label="Search all tabs">
-      </div>
-      <div class="bar tools">
         <button type="button" id="newWindow" title="Open a new window (you can name it)">+ Window</button>
         <button type="button" id="newPrivate" title="Open a new private window" hidden>+ Private</button>
         <label class="sortLabel" title="How windows are ordered. Drag a window to set your own order.">
@@ -28,12 +24,6 @@
             <option value="tabs">Most tabs</option>
           </select>
         </label>
-        <span class="spacer"></span>
-        <button type="button" id="openPage" title="Open the manager as a full page">Full page</button>
-        <button type="button" id="openSidebar" title="Open the manager in the sidebar">Sidebar</button>
-        <button type="button" id="tools" class="icon" title="Backup and more" aria-label="Backup and more" aria-haspopup="menu">⋯</button>
-        <button type="button" id="settings" class="icon" title="Settings" aria-label="Settings">⚙</button>
-        <button type="button" id="help" class="icon" title="Help" aria-label="Help">?</button>
       </div>
       <div class="bar selection windows" id="windowBar" role="toolbar" aria-label="Selected windows" hidden></div>
       <div class="bar selection" id="selectionBar" hidden>
@@ -47,6 +37,13 @@
       <nav id="nav" aria-label="Windows"></nav>
       <section id="pane"></section>
     </main>
+    <footer id="bottom">
+      <button type="button" id="openPage" title="Open the manager as a full page">Full page</button>
+      <button type="button" id="openSidebar" title="Open the manager in the sidebar">Sidebar</button>
+      <button type="button" id="tools" class="icon" title="Backup and more" aria-label="Backup and more" aria-haspopup="menu">⋯</button>
+      <button type="button" id="settings" class="icon" title="Settings" aria-label="Settings">⚙</button>
+      <button type="button" id="help" class="icon" title="Help" aria-label="Help">?</button>
+    </footer>
     <div id="status" role="status" hidden></div>
     <div id="dialog" role="dialog" aria-modal="true" hidden>
       <div class="box">
