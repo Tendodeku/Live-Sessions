@@ -49,6 +49,8 @@ export const STORED_PROPS = {
     theme: '',
     look: 'accent', // Sidebar, panel and full page look: 'quiet' (grey only), 'accent' (one colour), 'panels' (grouped boxes)
     dark_bg: '#070707', // Dark mode background colour (older versions stored 'black', 'deep' or 'soft')
+    panel_size: 'medium', // Toolbar panel size: 'small', 'medium' or 'large'
+    density: 'comfortable', // Row spacing in the panel, sidebar and full page: 'comfortable' or 'compact'
     accent: '#e5484d', // Accent colour for the 'accent' look (and selection in the others)
     compact_popup: false,
     open_help_on_update: true,

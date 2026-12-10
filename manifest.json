@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Live Sessions",
   "description": "Live window manager: name windows, switch between them, and keep them saved as bookmarks. Based on Winger.",
-  "version": "1.6.4",
+  "version": "1.7.0",
   "icons": {
     "48": "icons/live-sessions.svg",
     "96": "icons/live-sessions.svg"

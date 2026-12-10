@@ -534,7 +534,7 @@ body.look-quiet { --tint: var(--surface-2); --accent-color: var(--text-color); }
 }
 #bottom button { background: none; border-color: transparent; color: var(--soft-text); padding: 2px 8px; }
 #bottom button:hover { color: var(--text-color); background: var(--surface); }
-#bottom #openPage, #bottom #openSidebar { margin-right: auto; }
+#bottom #tools { margin-left: auto; }
 button { background: var(--surface); border-color: transparent; }
 button:hover { background: var(--surface-2); }
 button:focus-visible, .ghead:focus-visible, select:focus-visible { outline: 1.5px solid var(--accent-color); outline-offset: 1px; }
@@ -610,6 +610,8 @@ body.look-panels.wide #nav .listBox { background: var(--surface); }
 /* ─── Toolbar panel: the sidebar, compact ────────────────────────────────── */
 
 body.panel { width: 400px; height: auto; min-height: 360px; max-height: 590px; }
+body.panel.size-small { width: 340px; min-height: 300px; max-height: 460px; }
+body.panel.size-large { width: 520px; min-height: 420px; max-height: 600px; }
 body.panel #main { flex: 1; min-height: 0; overflow: auto; }
 body.panel #pane { padding: 2px 6px 6px; }
 #here { display: none; }
@@ -662,3 +664,12 @@ body:not(.panel) .ghead:hover .quick, body:not(.panel) .ghead:focus-within .quic
     box-shadow: 0 4px 14px rgb(0 0 0 / .35);
 }
 #tip[hidden] { display: none; }
+
+/* Compact spacing (Settings → Spacing) */
+body.compact { --row-height: 24px; font-size: 12.5px; }
+body.compact .ghead { min-height: 26px; padding-top: 0; padding-bottom: 0; }
+body.compact .listHeading { margin-top: 8px; margin-bottom: 2px; }
+body.compact #top { padding: 6px; }
+body.compact .gactions .iconBtn { height: 20px; width: 24px; }
+body.compact.panel #here { padding: 6px 8px; }
+body.compact .hereStatus { margin-bottom: 4px; }
