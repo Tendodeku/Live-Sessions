@@ -2345,8 +2345,13 @@ async function moveItems(items, section, index) {
 // by address among selected tabs; then it moves (or is saved and closed) like a tab dragged inside the list.
 
 /** @param {DragEvent} event @returns {boolean} */
-const isLinkDrag = event => !dragItems.length && !dragGroup && !dragSection &&
-    [...(event.dataTransfer?.types ?? [])].some(type => type === 'text/x-moz-url' || type === 'text/uri-list');
+const isLinkDrag = event => {
+    const types = [...(event.dataTransfer?.types ?? [])];
+    // A drag that started in this list also carries links; it's handled above (and may already be done)
+    if (event.defaultPrevented || dragItems.length || dragGroup || dragSection || [DRAG_TYPE, GROUP_DRAG_TYPE, SECTION_DRAG_TYPE].some(type => types.includes(type)))
+        return false;
+    return types.some(type => type === 'text/x-moz-url' || type === 'text/uri-list');
+};
 
 /**
  * @param {DataTransfer} data
