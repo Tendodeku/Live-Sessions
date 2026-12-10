@@ -84,6 +84,7 @@ const state = {
     query: '',
     /** @type {Set<string>} */ selected: new Set(),
     /** Selected windows (group keys), for acting on several at once. @type {Set<string>} */ selectedGroups: new Set(),
+    /** Other computers' tab lists the user unfolded (group key + label). @type {Set<string>} */ openOthers: new Set(),
     /** @type {string?} */ lastClickedGroup: null,
     /** @type {string?} */ lastClickedKey: null,
     /** @type {Set<string>} */ expanded: new Set(readExpanded()),
@@ -711,6 +712,7 @@ function groupMenuItems(group) {
             items.push({ label: 'Version history…', run: () => showVersions(group) });
         if (group.ownFolder && group.name)
             items.push(keepStashedItem(group));
+        items.push(...sameComputerItems(group));
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
         return items;
     }
@@ -763,9 +765,25 @@ function groupMenuItems(group) {
             items.push({ label: 'Stash with snooze or note…', run: () => stashDialog(group) });
         }
     }
+    items.push(...sameComputerItems(group));
     if (group.ownFolder)
         items.push({ label: 'Delete saved window…', run: () => deleteSaved(group), danger: true });
     return items;
+}
+
+/**
+ * "This is this computer" for each other computer this window is saved on: for a folder left behind by a reinstall.
+ * @param {Group} group
+ */
+function sameComputerItems(group) {
+    return group.others.map(({ device, folder }) => ({
+        label: `“${device}” is this computer…`,
+        run: async () => {
+            if (!await confirmDialog(`Treat "${device}" as this computer? Its windows move into this computer's folder. Windows that are already here are older copies and go to the Recycle bin, where you can restore them.`, 'Merge'))
+                return;
+            runBg({ type: 'mirrorMergeDevice', folderId: folder.parentId }, result => `Merged "${device}" into this computer: ${result?.moved ?? 0} window(s) moved, ${result?.binned ?? 0} older copies in the Recycle bin`);
+        },
+    }));
 }
 
 /**
@@ -844,12 +862,31 @@ const keepStashedItem = group => ({
  */
 function groupBody(group, filter) {
     const body = h('div', { class: 'gbody', dataset: { group: group.key } });
+    const main = mainSection(group);
+    const mainUrls = new Set((main?.items ?? []).map(item => item.url));
     group.sections.forEach((section, i) => {
-        const items = filter === true ? section.items : section.items.filter(item => filter.has(item.key));
-        if (filter !== true && !items.length)
+        let items = filter === true ? section.items : section.items.filter(item => filter.has(item.key));
+        if (main && !section.target) {
+            // Another computer's copy of this window: only the tabs this one doesn't have, folded away until clicked
+            items = items.filter(item => !mainUrls.has(item.url));
+            if (!items.length)
+                return;
+            const key = `${group.key}:${section.label}`;
+            const open = filter !== true || state.openOthers.has(key);
+            const $toggle = h('button', { type: 'button', class: `shead toggle${open ? ' open' : ''}`, 'aria-expanded': String(open),
+                text: `${section.label}: ${items.length} tab${items.length === 1 ? '' : 's'} not in this window` });
+            $toggle.addEventListener('click', () => {
+                state.openOthers.has(key) ? state.openOthers.delete(key) : state.openOthers.add(key);
+                render();
+            });
+            body.append($toggle);
+            if (!open)
+                return;
+        } else if (filter !== true && !items.length) {
             return;
-        if (section.label)
-            body.append(h('div', { class: 'shead', text: `${section.label} · ${section.items.length}${section.target ? '' : ' · read-only'}` }));
+        } else if (section.label) {
+            body.append(h('div', { class: 'shead', text: `${section.label}: ${section.items.length} tab${section.items.length === 1 ? '' : 's'}${section.target ? '' : ', read-only'}` }));
+        }
         const $section = h('div', { class: 'section', dataset: { group: group.key, section: String(i) } });
         if (!items.length)
             $section.append(h('div', { class: 'empty', text: 'No tabs' }));

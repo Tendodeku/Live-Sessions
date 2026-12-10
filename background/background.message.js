@@ -260,6 +260,8 @@ const INTERNAL = {
 
     /** @param {{ folderId: BNodeId }} request */
     mirrorDelete: ({ folderId }) => Mirror.deleteSaved(folderId),
+    /** Another computer folder is really this computer's: merge it in. */
+    mirrorMergeDevice: ({ folderId }) => Mirror.mergeDeviceFolder(folderId),
 
     /** @param {{ sourceFolderId: BNodeId, windowId?: WindowId, folderId?: BNodeId }} request */
     mirrorMerge: ({ sourceFolderId, windowId, folderId }) => Mirror.mergeFrom(sourceFolderId, { windowId, folderId }),

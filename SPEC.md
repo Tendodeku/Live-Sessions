@@ -123,6 +123,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - 1.6.3: in Firefox the icons drew invisibly and hover tooltips didn't show in the toolbar panel. Icons now carry their own size and stroke attributes; buttons use a Live Sessions tooltip (`#tip`, shown after ~0.5 s or on keyboard focus) instead of the browser's `title` tooltip.
 - 1.7.0: settings `panel_size` (small 340px, medium 400px, large 520px wide; Firefox popups can't be drag-resized) and `density` ('compact' tightens rows in all views). The sidebar's own header (name and ✕) is Firefox's and can't be styled by the extension.
 - 1.7.1: double-clicking an open window switches to it (user request); double-click renames only closed and stashed windows. Open windows are renamed from ⋯ or the panel's name box.
+- 1.7.2: a computer folder with this computer's name is this computer's (left behind by a reinstall, which loses the stored folder id). On start-up and on renaming the computer, it's merged in: windows already here (same lsid or name) go to the Recycle bin, others move. ⋯ → "“X” is this computer…" does the same for a differently named folder. Other computers' copies of a window list only tabs this window lacks, folded until clicked (user found the duplicate list confusing).
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

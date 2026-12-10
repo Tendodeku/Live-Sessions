@@ -791,6 +791,21 @@ await test('a stash window goes back to Stashed when closed; ordinary named wind
     assert.equal(info(plain)[3].keep, true, 'stashing makes it a stash window');
 });
 
+await test('an older folder of this computer merges in: duplicates to the Recycle bin, the rest moved', async () => {
+    const existing = windowFolders().find(f => f.title.includes('"lsid"'));
+    const [existingName] = Mirror2.parseFolderTitle(existing.title);
+    const old = await bookmarks.create({ parentId: root().id, title: 'Old PC' });
+    const dup = await bookmarks.create({ parentId: old.id, title: `${existingName} {"lsid":"olddup0001"}` });
+    await bookmarks.create({ parentId: dup.id, title: 'x', url: 'https://dup.example/' });
+    const keep = await bookmarks.create({ parentId: old.id, title: 'Only on old {"lsid":"oldonly001"}' });
+    const result = await Mirror2.mergeDeviceFolder(old.id);
+    assert.deepEqual(result, { moved: 1, binned: 1 });
+    assert.equal(B.nodes.get(keep.id).parentId, device().id);
+    assert.ok(!B.nodes.has(old.id), 'emptied folder removed');
+    assert.ok((await History.getTrash()).some(e => e.name === existingName));
+    await assert.rejects(Mirror2.mergeDeviceFolder(device().id));
+});
+
 await test('the Live Sessions folder is found wherever it is moved', async () => {
     const rootId = root().id;
     await bookmarks.move(rootId, { parentId: 'toolbar_____' });

@@ -101,6 +101,7 @@ async function onSettled() {
             await ensureLsid(window.id, name);
         schedule(window.id, 0); // Unnamed windows too: their tabs are remembered (not saved) in case they close
     }
+    await mergeSameNameDevices().catch(e => console.warn('Mirror: cannot merge an older folder of this computer', e));
     await migrateUnnamedFolders().catch(e => console.warn('Mirror: cannot move unnamed folders', e));
     await dropRestoredUnnamed().catch(e => console.warn('Mirror: cannot check restored windows', e));
     await expireClosed().catch(e => console.warn('Mirror: cannot expire closed windows', e));
@@ -511,6 +512,52 @@ async function renameDeviceFolder(name) {
     await browser.storage.session.set({ mirror_device_name: name });
     const folderId = await getDeviceFolderId();
     await browser.bookmarks.update(folderId, { title: name });
+    await mergeSameNameDevices().catch(e => console.warn('Mirror: cannot merge an older folder of this computer', e));
+}
+
+/**
+ * A computer folder with this computer's name is this computer's (left behind when Live Sessions was reinstalled,
+ * or from before the name was set). Merge it into this computer's folder.
+ */
+async function mergeSameNameDevices() {
+    const [rootId, deviceFolderId] = [await findOrCreateRootFolder(), await getDeviceFolderId()];
+    const [device] = await browser.bookmarks.get(deviceFolderId);
+    const name = device.title.trim().toLowerCase();
+    for (const folder of await browser.bookmarks.getChildren(rootId))
+        if (folder.type === 'folder' && folder.id !== deviceFolderId && folder.title.trim().toLowerCase() === name)
+            await mergeDeviceFolder(folder.id);
+}
+
+/**
+ * Treat another computer folder as this computer's: its windows move into this computer's folder. Windows this
+ * computer already has (same lsid or same name) are older copies; they go to the Recycle bin, where they can be
+ * restored. The emptied folder is removed.
+ * @param {BNodeId} folderId - A folder directly inside Live Sessions
+ * @returns {Promise<{ moved: number, binned: number }>}
+ */
+export async function mergeDeviceFolder(folderId) {
+    const [rootId, deviceFolderId] = [await findOrCreateRootFolder(), await getDeviceFolderId()];
+    const folder = await getNode(folderId);
+    if (folder?.type !== 'folder' || folder.parentId !== rootId || folder.id === deviceFolderId)
+        throw new Error('Not another computer folder');
+    const mine = (await browser.bookmarks.getChildren(deviceFolderId)).filter(node => node.type === 'folder').map(node => parseFolderTitle(node.title));
+    const lsids = new Set(mine.map(([, lsid]) => lsid).filter(Boolean));
+    const names = new Set(mine.map(([name]) => name.trim().toLowerCase()));
+    let moved = 0, binned = 0;
+    for (const child of await browser.bookmarks.getChildren(folderId)) {
+        const [name, lsid] = child.type === 'folder' ? parseFolderTitle(child.title) : ['', null];
+        if (child.type === 'folder' && ((lsid && lsids.has(lsid)) || names.has(name.trim().toLowerCase()))) {
+            await History.deleteFolder(child.id, name);
+            binned++;
+        } else {
+            await browser.bookmarks.move(child.id, { parentId: deviceFolderId });
+            moved++;
+        }
+    }
+    if (!(await browser.bookmarks.getChildren(folderId)).length)
+        await browser.bookmarks.remove(folderId);
+    console.info(`Mirror: merged computer folder "${folder.title}" into this computer's (${moved} moved, ${binned} to the Recycle bin)`);
+    return { moved, binned };
 }
 
 /**

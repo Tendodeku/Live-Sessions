@@ -673,3 +673,18 @@ body.compact #top { padding: 6px; }
 body.compact .gactions .iconBtn { height: 20px; width: 24px; }
 body.compact.panel #here { padding: 6px 8px; }
 body.compact .hereStatus { margin-bottom: 4px; }
+.shead.toggle {
+    display: block;
+    width: calc(100% - 12px);
+    text-align: start;
+    border: 0;
+    background: none;
+    color: var(--soft-text);
+    font: inherit;
+    font-size: 11px;
+    padding: 2px 0;
+    cursor: pointer;
+}
+.shead.toggle::before { content: '▸ '; }
+.shead.toggle.open::before { content: '▾ '; }
+.shead.toggle:hover { color: var(--text-color); background: none; }
