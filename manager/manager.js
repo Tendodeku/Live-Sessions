@@ -610,7 +610,7 @@ function groupHeader(group, { nav, title, expanded } = {}) {
         $pick,
         h('span', { class: 'caret', text: '▸' }),
         h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
-        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
+        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯' : 'Double-click to switch to this window. Rename it from ⋯') : canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
         ...tags.map(tag => h('span', { class: 'tag', text: tag, title: /^goes /.test(tag) ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null })),
@@ -1876,11 +1876,23 @@ document.addEventListener('contextmenu', event => {
     openMenu(groupMenuItems(group), null, event.clientX, event.clientY);
 });
 
+// Double-click an open window: switch to it. Double-click the name of a closed or stashed window: rename it.
 document.addEventListener('dblclick', event => {
-    const $name = /** @type {HTMLElement} */ (event.target).closest('.gname');
-    const $head = $name?.closest('.ghead');
-    if ($head)
-        startRename(groupsByKey.get($head.dataset.group), $name);
+    const $target = /** @type {HTMLElement} */ (event.target);
+    const $head = $target.closest('.ghead');
+    if (!$head || $target.closest('input, button'))
+        return;
+    const group = groupsByKey.get($head.dataset.group);
+    if (!group)
+        return;
+    if (group.open) {
+        if (group.open.id !== state.currentWindowId)
+            browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
+        return;
+    }
+    const $name = $target.closest('.gname');
+    if ($name)
+        startRename(group, $name);
 });
 
 document.addEventListener('keydown', event => {
