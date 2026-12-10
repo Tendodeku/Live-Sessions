@@ -48,7 +48,7 @@ export const STORED_PROPS = {
 
     theme: '',
     look: 'accent', // Sidebar, panel and full page look: 'quiet' (grey only), 'accent' (one colour), 'panels' (grouped boxes)
-    dark_bg: 'deep', // Dark background: 'black' (pure), 'deep' (almost black), 'soft' (near black)
+    dark_bg: '#070707', // Dark mode background colour (older versions stored 'black', 'deep' or 'soft')
     accent: '#e5484d', // Accent colour for the 'accent' look (and selection in the others)
     compact_popup: false,
     open_help_on_update: true,
@@ -92,6 +92,11 @@ export async function init() {
     const migrationDict = {};
     for (const [oldKey, newKey, valueGetter] of ENTRIES_TO_MIGRATE) if (oldKey in sessionDict)
         migrationDict[newKey] = sessionDict[newKey] = valueGetter?.(sessionDict) ?? sessionDict[oldKey];
+
+    // 1.6.0 stored the dark background by name; it's a colour now
+    const DARK_BG_NAMES = { black: '#000000', deep: '#070707', soft: '#101010' };
+    if (sessionDict.dark_bg in DARK_BG_NAMES)
+        migrationDict.dark_bg = sessionDict.dark_bg = DARK_BG_NAMES[sessionDict.dark_bg];
 
     /** @type {Promise<void>[]} */
     const promises = [

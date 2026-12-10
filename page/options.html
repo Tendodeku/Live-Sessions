@@ -115,26 +115,39 @@
           <label><input class="setting" type="radio" name="theme" value="light"> <span>Light</span></label>
           <label><input class="setting" type="radio" name="theme" value="dark"> <span>Dark</span></label>
         </div>
-        <div class="flex">
-          <label for="look">Look:</label>
+        <div class="looks">
+          <label for="look">Look</label>
           <select class="setting" name="look" id="look">
-            <option value="accent">One accent: a single colour for headings and the window you're in</option>
-            <option value="quiet">Quiet: greys only</option>
-            <option value="panels">Soft panels: each list in its own box</option>
+            <option value="accent">One accent</option>
+            <option value="quiet">Quiet</option>
+            <option value="panels">Soft panels</option>
           </select>
-        </div>
-        <div class="flex">
-          <label for="dark_bg">Dark background:</label>
-          <select class="setting" name="dark_bg" id="dark_bg">
-            <option value="black">Pure black</option>
-            <option value="deep">Deep black</option>
-            <option value="soft">Soft black</option>
-          </select>
-        </div>
-        <div class="flex">
-          <label for="accent">Accent colour:</label>
-          <input class="setting" type="color" name="accent" id="accent">
-          <button type="button" id="accentReset" title="Back to the default red">Reset</button>
+          <small class="lookHint">One accent: a single colour for headings and the window you're in. Quiet: greys only. Soft panels: each list in its own box.</small>
+
+          <label for="dark_bg">Dark background</label>
+          <div class="swatches" role="group" aria-label="Dark background">
+            <button type="button" class="swatch" data-for="dark_bg" data-value="#000000" style="--swatch: #000000" title="Pure black" aria-label="Pure black"></button>
+            <button type="button" class="swatch" data-for="dark_bg" data-value="#070707" style="--swatch: #070707" title="Deep black" aria-label="Deep black"></button>
+            <button type="button" class="swatch" data-for="dark_bg" data-value="#101010" style="--swatch: #101010" title="Soft black" aria-label="Soft black"></button>
+            <button type="button" class="swatch" data-for="dark_bg" data-value="#161616" style="--swatch: #161616" title="Graphite" aria-label="Graphite"></button>
+            <button type="button" class="swatch" data-for="dark_bg" data-value="#1c1c1c" style="--swatch: #1c1c1c" title="Charcoal" aria-label="Charcoal"></button>
+            <button type="button" class="swatch" data-for="dark_bg" data-value="#14110f" style="--swatch: #14110f" title="Warm black" aria-label="Warm black"></button>
+            <input class="setting" type="color" name="dark_bg" id="dark_bg" title="Any colour">
+          </div>
+
+          <label for="accent">Accent colour</label>
+          <div class="swatches" role="group" aria-label="Accent colour">
+            <button type="button" class="swatch" data-for="accent" data-value="#e5484d" style="--swatch: #e5484d" title="Red" aria-label="Red"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#c2414b" style="--swatch: #c2414b" title="Deep red" aria-label="Deep red"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#f97066" style="--swatch: #f97066" title="Coral" aria-label="Coral"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#f0bc45" style="--swatch: #f0bc45" title="Gold" aria-label="Gold"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#3fb950" style="--swatch: #3fb950" title="Green" aria-label="Green"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#2dd4bf" style="--swatch: #2dd4bf" title="Teal" aria-label="Teal"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#60a5fa" style="--swatch: #60a5fa" title="Blue" aria-label="Blue"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#a78bfa" style="--swatch: #a78bfa" title="Purple" aria-label="Purple"></button>
+            <button type="button" class="swatch" data-for="accent" data-value="#f472b6" style="--swatch: #f472b6" title="Pink" aria-label="Pink"></button>
+            <input class="setting" type="color" name="accent" id="accent" title="Any colour">
+          </div>
         </div>
         <label><input class="setting" type="checkbox" name="open_help_on_update"> <span>Open Help page after every Live Sessions update
           <br><small>Excluding patch updates</small>

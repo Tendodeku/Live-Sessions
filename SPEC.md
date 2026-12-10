@@ -118,6 +118,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - The user rejected the card-catalogue look (blue-ish dark, too busy). They picked Quiet, One accent and Soft panels from mockups, a red accent, small state dots, and a black dark mode that can be changed (pure black too harsh for every day, near black too light).
 - Settings: `look` ('accent' default, 'quiet', 'panels'), `dark_bg` ('deep' #070707 default, 'black' #000, 'soft' #101010), `accent` (colour, #e5484d default). `theme.js` applies them as body classes and CSS variables on every page and follows changes live.
 - Right-click → Live Sessions → **Move tab and go to** (user request): moves the tab(s) and switches to that window; a closed saved window gets the tab saved into it, then reopens.
+- 1.6.1: `dark_bg` is a colour (#070707 default; old names are converted). Settings shows favourite swatches plus a colour picker for both the dark background and the accent. All extension pages' dark mode (settings, help) follows the chosen background instead of Winger's blue-grey.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

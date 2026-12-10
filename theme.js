@@ -14,7 +14,7 @@ function apply({ theme, look, dark_bg, accent }) {
     body.classList.toggle('dark', isDark(theme));
     for (const name of LOOKS)
         body.classList.toggle(`look-${name}`, name === (LOOKS.includes(look) ? look : 'accent'));
-    body.style.setProperty('--dark-bg', DARK_BGS[dark_bg] ?? DARK_BGS.deep);
+    body.style.setProperty('--dark-bg', DARK_BGS[dark_bg] ?? (/^#[0-9a-f]{6}$/i.test(dark_bg ?? '') ? dark_bg : DARK_BGS.deep));
     body.style.setProperty('--accent', /^#[0-9a-f]{6}$/i.test(accent ?? '') ? accent : DEFAULT_ACCENT);
 }
 

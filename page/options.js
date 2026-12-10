@@ -327,8 +327,17 @@ function onFormClicked({ target: $el }) {
 init();
 browser.permissions.onRemoved.addListener(onPermissionRemoved);
 $form.addEventListener('change', onFieldChanged);
-document.getElementById('accentReset')?.addEventListener('click', () => {
-    $form.accent.value = '#e5484d';
-    $form.accent.dispatchEvent(new Event('change', { bubbles: true }));
-});
-$form.addEventListener('click', onFormClicked);
+// Colour swatches: a click sets the colour field next to them
+const markSwatches = () => {
+    for (const $swatch of document.querySelectorAll('.swatch'))
+        $swatch.setAttribute('aria-pressed', String($form[$swatch.dataset.for].value.toLowerCase() === $swatch.dataset.value));
+};
+for (const $swatch of document.querySelectorAll('.swatch'))
+    $swatch.addEventListener('click', () => {
+        const $field = $form[$swatch.dataset.for];
+        $field.value = $swatch.dataset.value;
+        $field.dispatchEvent(new Event('change', { bubbles: true }));
+        markSwatches();
+    });
+$form.addEventListener('input', markSwatches);
+setTimeout(markSwatches, 300); // After the saved values are loaded$form.addEventListener('click', onFormClicked);

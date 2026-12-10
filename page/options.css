@@ -104,3 +104,49 @@ button {
 .dark fieldset {
     border-color: #555;
 }
+
+
+/* Look settings */
+
+select {
+    font: inherit;
+    font-size: .9em;
+    padding: .2rem .5rem;
+    color: var(--text-color);
+    background: var(--popup-field-color);
+    border: 1px solid var(--popup-border-color);
+    border-radius: 6px;
+}
+.flex > label { align-items: center; margin-bottom: 0; }
+.flex:has(> select) { align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.flex:has(> select) select { margin-bottom: 0; }
+.looks {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    align-items: center;
+    gap: .6rem 1rem;
+    margin-bottom: 1rem;
+}
+.looks > label { margin: 0; }
+.looks select { justify-self: start; margin: 0; }
+.lookHint { grid-column: 2; margin-top: -.3rem; opacity: .7; }
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.swatch {
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--swatch);
+    border: 1px solid rgb(128 128 128 / .5);
+    cursor: pointer;
+}
+.swatch[aria-pressed="true"] { outline: 2px solid var(--text-color); outline-offset: 2px; }
+.swatches input[type="color"] {
+    width: 2.2rem;
+    height: 1.6rem;
+    padding: 0 2px;
+    border: 1px solid rgb(128 128 128 / .5);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+}
