@@ -14,7 +14,7 @@
       const tab = (windowId, url, title, extra = {}) => ({ id: nextId++, windowId, url, title, favIconUrl: '', active: false, pinned: false, discarded: false, lastAccessed: (clock += 60e3), ...extra });
       const W = [
         { id: 1, incognito: false, type: 'normal', name: 'School', lsid: 'school0001', tabs: [] },
-        { id: 2, incognito: false, type: 'normal', name: 'Work', lsid: 'work000001', tabs: [] },
+        { id: 2, incognito: false, type: 'normal', state: 'minimized', name: 'Work', lsid: 'work000001', tabs: [] },
         { id: 3, incognito: false, type: 'normal', name: '', lsid: null, tabs: [] },
         { id: 4, incognito: true, type: 'normal', name: 'Gifts', lsid: null, tabs: [] },
       ];
@@ -68,7 +68,7 @@
           ...tabsEv,
           create: async ({ windowId }) => { W.find(w => w.id === windowId).tabs.push(tab(windowId, 'about:newtab', 'New Tab')); fixIdx(); changed(); },
           update: async (id, info) => { const [w] = findTab(id); if (info.active) w.tabs.forEach(t => t.active = t.id === id); changed(); },
-          query: async ({ windowId, highlighted }) => W.find(w => w.id === windowId).tabs.filter(t => !highlighted || t.active).map(t => ({ ...t })),
+          query: async ({ windowId, highlighted }) => W.filter(w => windowId == null || w.id === windowId).flatMap(w => w.tabs).filter(t => !highlighted || t.active).map(t => ({ ...t })),
           remove: async ids => { for (const id of [].concat(ids)) { const [w, i] = findTab(id); w?.tabs.splice(i, 1); } fixIdx(); changed(); },
           move: async (ids, { windowId, index }) => {
             const target = W.find(w => w.id === windowId);

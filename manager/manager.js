@@ -52,7 +52,7 @@ import { folderTitle, parseFolderTitle, snoozePresets, formatWhen, toLocalInput,
  * @property {BNode?} importFolder - A folder Live Sessions didn't make, waiting to be set up
  * @property {string?} importedFrom - Title of the folder it was found in, if not this device's folder or Live Sessions itself
  */
-/** @typedef {'open' | 'imported' | 'closed' | 'stashed'} Category */
+/** @typedef {'open' | 'minimized' | 'imported' | 'closed' | 'stashed'} Category */
 /** @typedef {Category | 'bin'} Section - A list in the sidebar (window categories, and the Recycle bin) */
 /** @typedef {'custom' | 'name' | 'recent' | 'tabs'} SortMode */
 
@@ -99,7 +99,7 @@ const state = {
     trashOpen: false,
     /** When this device's closed windows were closed (lsid → ms). @type {Object<string, number>} */ closedTimes: {},
     /** Closed windows unused this many days go to the Recycle bin (0 = never). */ expireDays: 14,
-    /** @type {Section[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed', 'bin'],
+    /** @type {Section[]} */ sectionOrder: ['open', 'minimized', 'imported', 'stashed', 'closed', 'bin'],
     /** Unnamed closed windows, kept on this device (not in bookmarks). @type {import('../background/history.js').LooseWindow[]} */ loose: [],
     /** The Recycle bin keeps windows this many days (0 = until emptied). */ binDays: 30,
     /** Stashed windows go to the Recycle bin after this many days (0 = never). */ stashDays: 0,
@@ -203,7 +203,7 @@ async function load() {
         const section = makeSection(group, null, null);
         section.items = flatLinks(entry.children).map((link, i) => {
             const [title, props] = parseTitleJSON(link.title);
-            return { key: `u:${entry.id}:${i}`, kind: 'link', id: null, index: i, title: title || link.url, url: link.url, pinned: !!props?.pinned, section };
+            return { key: `u:${entry.id}:${i}`, kind: 'link', id: null, index: i, title: title || link.url, url: link.url, rawTitle: link.title, pinned: !!props?.pinned, section };
         });
         closedGroups.push(group);
     }
@@ -289,13 +289,13 @@ const tabItem = (tab, section) => ({
  */
 const bookmarkItems = (folder, section) => (folder.children ?? []).filter(node => node.url).map(node => {
     const [title, props] = parseTitleJSON(node.title);
-    return { key: `b:${node.id}`, kind: 'bm', id: node.id, index: node.index, title: title || node.url, url: node.url, pinned: !!props?.pinned, section };
+    return { key: `b:${node.id}`, kind: 'bm', id: node.id, index: node.index, title: title || node.url, url: node.url, rawTitle: node.title, pinned: !!props?.pinned, section };
 });
 
 /** @param {Group} group @returns {Category} */
-const categoryOf = group => group.open ? 'open' : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
-const HEADINGS = { open: 'Open windows', imported: 'Needs setup', stashed: 'Stashed windows', closed: 'Closed windows', bin: 'Recycle bin' };
-const DEFAULT_SECTION_ORDER = /** @type {Section[]} */ (['open', 'imported', 'stashed', 'closed', 'bin']);
+const categoryOf = group => group.open ? (group.open.state === 'minimized' ? 'minimized' : 'open') : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
+const HEADINGS = { open: 'Open windows', minimized: 'Minimized windows', imported: 'Needs setup', stashed: 'Stashed windows', closed: 'Closed windows', bin: 'Recycle bin' };
+const DEFAULT_SECTION_ORDER = /** @type {Section[]} */ (['open', 'minimized', 'imported', 'stashed', 'closed', 'bin']);
 /** @returns {[Category, string][]} Window sections in the order the user chose (the Recycle bin is placed separately) */
 const categoryHeadings = () => /** @type {[Category, string][]} */ (state.sectionOrder.filter(c => c !== 'bin').map(category => [category, HEADINGS[category]]));
 /**
@@ -304,6 +304,8 @@ const categoryHeadings = () => /** @type {[Category, string][]} */ (state.sectio
  */
 function cleanSectionOrder(order) { // @returns Section[]
     const known = Array.isArray(order) ? order.filter((c, i) => c in HEADINGS && order.indexOf(c) === i) : [];
+    if (known.includes('open') && !known.includes('minimized'))
+        known.splice(known.indexOf('open') + 1, 0, 'minimized'); // Added in 1.7.4: goes right after Open windows
     return [...known, ...DEFAULT_SECTION_ORDER.filter(c => !known.includes(c))];
 }
 
@@ -322,7 +324,7 @@ const orderKey = group => group.loose ? `u:${group.loose.id}` : group.lsid ? `l:
 function sortedGroups(category) {
     const groups = state.groups.filter(group => categoryOf(group) === category);
     // Base order: open windows by age, closed ones by name
-    groups.sort(category === 'open' ? (a, b) => a.open.id - b.open.id : (a, b) => a.name.localeCompare(b.name));
+    groups.sort(category === 'open' || category === 'minimized' ? (a, b) => a.open.id - b.open.id : (a, b) => a.name.localeCompare(b.name));
     switch (state.sort) {
         case 'name':
             return groups.sort((a, b) => (!a.name - !b.name) || displayName(a).localeCompare(displayName(b), undefined, { numeric: true }));
@@ -658,14 +660,14 @@ function iconButton(action, icon, label, cls = '') {
  * @returns {string}
  */
 function dotClass(group) {
-    if (group.open) return group.open.incognito ? 'private' : group.name ? 'saved' : 'unsaved';
+    if (group.open) return group.open.incognito ? 'private' : group.open.state === 'minimized' ? (group.name ? 'minimized' : 'minimized unnamed') : group.name ? 'saved' : 'unsaved';
     if (group.importFolder) return 'imported';
     if (group.loose) return 'loose';
     if (group.stashed) return group.meta.woke ? 'stashed woke' : 'stashed';
     return group.ownFolder ? 'closed' : 'remote';
 }
 /** @param {Group} group @returns {string} */
-const dotTitle = group => ({ private: 'Open, private (not saved)', saved: 'Open and saved', unsaved: 'Open, not named', imported: 'Needs setup', loose: 'Closed, not named', stashed: 'Stashed', closed: 'Closed, saved', remote: 'On another computer' })[dotClass(group).split(' ')[0]];
+const dotTitle = group => ({ private: 'Open, private (not saved)', saved: 'Open and saved', unsaved: 'Open, not named', minimized: 'Minimized', imported: 'Needs setup', loose: 'Closed, not named', stashed: 'Stashed', closed: 'Closed, saved', remote: 'On another computer' })[dotClass(group).split(' ')[0]];
 
 /**
  * Days left before a closed (not stashed) window goes to the Recycle bin, or null if it doesn't expire.
@@ -1164,6 +1166,12 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 // ─── Actions ────────────────────────────────────────────────────────────────
 
 /**
+ * A kept tab as bookmark data, with its annotations (container, pinned...) so they come back when it opens.
+ * @param {Item} item
+ */
+const linkData = item => ({ title: item.rawTitle ?? item.title, url: item.url });
+
+/**
  * Go to an item: switch to an open tab, or open a saved tab in the window this page is in.
  * @param {Item} item
  */
@@ -1176,7 +1184,8 @@ async function goTo(item) {
         return;
     }
     if (item.kind === 'link') {
-        await browser.tabs.create({ url: item.url, windowId: state.currentWindowId }).catch(e => showStatus(`Could not open: ${e.message}`));
+        await browser.runtime.sendMessage({ type: 'mirrorOpenLinks', links: [linkData(item)], windowId: state.currentWindowId, activate: true })
+            .catch(e => showStatus(`Could not open: ${e.message}`));
         return;
     }
     await browser.runtime.sendMessage({ type: 'mirrorOpenBookmarks', bookmarkIds: [item.id], windowId: state.currentWindowId, activate: true });
@@ -2278,8 +2287,12 @@ async function moveItems(items, section, index) {
             if (index >= 0)
                 index += tabs.length;
         }
-        for (const link of items.filter(item => item.kind === 'link'))
-            await browser.tabs.create({ url: link.url, windowId: target.windowId, index: index >= 0 ? index++ : undefined, active: false }).catch(() => {});
+        const links = items.filter(item => item.kind === 'link');
+        if (links.length) {
+            await browser.runtime.sendMessage({ type: 'mirrorOpenLinks', links: links.map(linkData), windowId: target.windowId, index: index >= 0 ? index : undefined }).catch(() => {});
+            if (index >= 0)
+                index += links.length;
+        }
         if (saved.length) {
             await browser.runtime.sendMessage({ type: 'mirrorOpenBookmarks', bookmarkIds: saved.map(b => b.id), windowId: target.windowId, index });
             for (const item of saved)
@@ -2289,19 +2302,106 @@ async function moveItems(items, section, index) {
         return;
     }
 
-    // Into a closed window's folder
+    // Into a closed or stashed window's folder. Saved with their annotations, so containers, pinning etc. come back.
     let position = index;
     const next = () => position >= 0 ? position++ : undefined;
     for (const item of items) {
         if (item.kind === 'bm' && item.section.target) {
             await browser.bookmarks.move(item.id, { parentId: target.folderId, index: next() });
+        } else if (item.kind === 'tab') {
+            await browser.runtime.sendMessage({ type: 'panelSaveToFolder', folderId: target.folderId, tabIds: [item.id], index: next() }); // Saves, then closes the tab
         } else {
-            await browser.bookmarks.create({ parentId: target.folderId, index: next(), title: item.title, url: item.url });
+            await browser.bookmarks.create({ parentId: target.folderId, index: next(), title: item.rawTitle ?? item.title, url: item.url });
         }
     }
-    if (tabs.length)
-        await browser.tabs.remove(tabs.map(t => t.id));
 }
+
+// ─── Dropping tabs dragged from Firefox's tab bar ─────────────────────────
+// A tab dragged from the tab bar arrives as a link. The dragged tab is the selected one in its window, so look it up
+// by address among selected tabs; then it moves (or is saved and closed) like a tab dragged inside the list.
+
+/** @param {DragEvent} event @returns {boolean} */
+const isLinkDrag = event => !dragItems.length && !dragGroup && !dragSection &&
+    [...(event.dataTransfer?.types ?? [])].some(type => type === 'text/x-moz-url' || type === 'text/uri-list');
+
+/**
+ * @param {DataTransfer} data
+ * @returns {Promise<Item[]>} Tabs (or links, when no open tab matches) for moveItems
+ */
+async function itemsFromLinkDrop(data) {
+    const mozUrl = data.getData('text/x-moz-url'); // Lines: url, title, url, title...
+    /** @type {{ url: string, title: string }[]} */ const links = [];
+    if (mozUrl) {
+        const lines = mozUrl.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i += 2)
+            if (lines[i])
+                links.push({ url: lines[i], title: lines[i + 1] || lines[i] });
+    } else {
+        for (const url of data.getData('text/uri-list').split(/\r?\n/).filter(line => line && !line.startsWith('#')))
+            links.push({ url, title: url });
+    }
+    const selected = await browser.tabs.query({ highlighted: true });
+    const used = new Set();
+    return links.map(link => {
+        const tab = selected.find(tab => tab.url === link.url && !used.has(tab.id));
+        if (tab) {
+            used.add(tab.id);
+            const section = groupsByKey.get(`w:${tab.windowId}`) ? mainSection(groupsByKey.get(`w:${tab.windowId}`)) : null;
+            return /** @type {Item} */ ({ key: `t:${tab.id}`, kind: 'tab', id: tab.id, index: tab.index, title: tab.title, url: tab.url, section });
+        }
+        return /** @type {Item} */ ({ key: `x:${link.url}`, kind: 'link', id: null, index: -1, title: link.title, url: link.url, section: { target: null } });
+    });
+}
+
+document.addEventListener('dragover', event => {
+    if (!isLinkDrag(event))
+        return;
+    const drop = dropTargetAt(event);
+    clearDropMarker();
+    if (!drop)
+        return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    $dropMarker = drop.$marker;
+    $dropMarker.classList.add(drop.markerClass);
+});
+
+document.addEventListener('drop', async event => {
+    if (!isLinkDrag(event))
+        return;
+    const drop = dropTargetAt(event);
+    clearDropMarker();
+    if (!drop)
+        return;
+    event.preventDefault();
+    const items = await itemsFromLinkDrop(event.dataTransfer);
+    if (!items.length)
+        return;
+    await moveItems(items, drop.section, drop.index).catch(e => showStatus(`Move failed: ${e.message}`));
+    refresh();
+});
+document.addEventListener('dragleave', event => {
+    if (!event.relatedTarget && isLinkDrag(event))
+        clearDropMarker();
+});
+
+// While dragging, scroll the list when near its top or bottom edge
+let dragScroll = 0;
+document.addEventListener('dragover', event => {
+    const box = $pane.getBoundingClientRect();
+    const edge = 36;
+    const speed = event.clientY < box.top + edge ? -1 : event.clientY > box.bottom - edge ? 1 : 0;
+    cancelAnimationFrame(dragScroll);
+    if (!speed)
+        return;
+    const step = () => {
+        $pane.scrollTop += speed * 8;
+        dragScroll = requestAnimationFrame(step);
+    };
+    dragScroll = requestAnimationFrame(step);
+});
+for (const type of ['drop', 'dragend'])
+    document.addEventListener(type, () => cancelAnimationFrame(dragScroll));
 
 
 // ─── Tooltips ───────────────────────────────────────────────────────────────

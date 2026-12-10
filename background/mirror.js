@@ -1007,7 +1007,7 @@ export async function removeDuplicates({ windowId, folderId }) {
  * @param {{ tabIds?: number[], links?: { url: string, title: string }[] }} what
  * @returns {Promise<number>} How many were saved
  */
-export async function saveToFolder(folderId, { tabIds = [], links = [] }) {
+export async function saveToFolder(folderId, { tabIds = [], links = [], index }) {
     const [folder, deviceFolderId] = await Promise.all([getNode(folderId), getDeviceFolderId()]);
     const lsid = folder && parseFolderTitle(folder.title)[1];
     if (folder?.parentId !== deviceFolderId || !lsid)
@@ -1030,7 +1030,7 @@ export async function saveToFolder(folderId, { tabIds = [], links = [] }) {
     }
     let saved = 0;
     for (const { url, title } of items)
-        if (await browser.bookmarks.create({ parentId: folderId, url, title }).then(() => true, () => false))
+        if (await browser.bookmarks.create({ parentId: folderId, url, title, ...(index >= 0 ? { index: index + saved } : {}) }).then(() => true, () => false))
             saved++;
     if (tabs.length && saved)
         await browser.tabs.remove(tabs.map(tab => tab.id));
@@ -1492,6 +1492,23 @@ export async function importBackup(backup) {
 export async function openBookmarks(bookmarkIds, windowId, index, activate = false) {
     const bookmarks = (await Promise.all(bookmarkIds.map(getNode))).filter(node => node?.url);
     const tabs = await openBookmarkTabs(bookmarks, windowId, { index });
+    if (activate && tabs[0]) {
+        await browser.tabs.update(tabs[0].id, { active: true });
+        await browser.windows.update(windowId, { focused: true });
+    }
+    return tabs;
+}
+
+/**
+ * Open kept tabs (bookmark-like data, e.g. from a closed unnamed window) in a window, restoring container, pinned...
+ * @param {{ title: string, url: string }[]} links
+ * @param {WindowId} windowId
+ * @param {number} [index]
+ * @param {boolean} [activate]
+ * @returns {Promise<Tab[]>}
+ */
+export async function openLinks(links, windowId, index, activate = false) {
+    const tabs = await openBookmarkTabs(links.filter(link => link?.url), windowId, { index });
     if (activate && tabs[0]) {
         await browser.tabs.update(tabs[0].id, { active: true });
         await browser.windows.update(windowId, { focused: true });

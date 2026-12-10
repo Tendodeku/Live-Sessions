@@ -125,6 +125,11 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - 1.7.1: double-clicking an open window switches to it (user request); double-click renames only closed and stashed windows. Open windows are renamed from ⋯ or the panel's name box.
 - 1.7.2: a computer folder with this computer's name is this computer's (left behind by a reinstall, which loses the stored folder id). On start-up and on renaming the computer, it's merged in: windows already here (same lsid or name) go to the Recycle bin, others move. ⋯ → "“X” is this computer…" does the same for a differently named folder. Other computers' copies of a window list only tabs this window lacks, folded until clicked (user found the duplicate list confusing).
 - 1.7.3: every open view (sidebars in each window, toolbar panel, full page) stays current. The background broadcasts `lsChanged` after any request that changes things (from the right-click menu or another view); views also reload on changes to `ls:*` storage (closed unnamed windows, Recycle bin, closing times) and when they become visible again. Double-click is detected from two clicks on the same window header within 450 ms, because in Firefox the first click redraws the list and the real dblclick event is lost.
+- 1.7.4 (user requests via side chat):
+  - Containers: saved tabs carry their container name and reopen in it. Two paths lost it and now keep it: opening single tabs from a closed unnamed window (now `mirrorOpenLinks`, through the same restore code), and dragging tabs into a saved window (now saved by the background with their annotations).
+  - Tabs dragged from Firefox's tab bar can be dropped on any window in the list, stashed ones included: the dragged tab is found among selected tabs by address, then moves or is saved and closed. The list scrolls when dragging near its edges.
+  - "Minimized windows" is its own list after Open windows, with a teal dot (filled when named, ring when not). Green stays for windows on screen; grey stays for unnamed.
+  - Not doing whole-browser or periodic snapshots: the user only wanted live saving from Tab Session Manager.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

@@ -276,6 +276,8 @@ const INTERNAL = {
 
     /** @param {{ folderId: BNodeId }} request */
     mirrorDelete: ({ folderId }) => Mirror.deleteSaved(folderId),
+    /** Open kept tabs (from a closed unnamed window), keeping each tab's container. */
+    mirrorOpenLinks: ({ links, windowId, index, activate }) => Mirror.openLinks(links, windowId, index, activate).then(tabs => tabs.length),
     /** Another computer folder is really this computer's: merge it in. */
     mirrorMergeDevice: ({ folderId }) => Mirror.mergeDeviceFolder(folderId),
 
@@ -291,7 +293,7 @@ const INTERNAL = {
     panelSetName: ({ windowId, name }) => LsMenu.setName(windowId, Name.validify(name ?? '')),
 
     /** @param {{ folderId: BNodeId, tabIds: number[] }} request */
-    panelSaveToFolder: ({ folderId, tabIds }) => Mirror.saveToFolder(folderId, { tabIds }),
+    panelSaveToFolder: ({ folderId, tabIds, links, index }) => Mirror.saveToFolder(folderId, { tabIds, links, index }),
 
     /** @param {{ sources: import('./mirror.js').WindowRef[], target: import('./mirror.js').WindowRef }} request */
     mirrorMergeWindows: ({ sources, target }) => Mirror.mergeWindows(sources, target),
