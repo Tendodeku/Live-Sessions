@@ -1110,6 +1110,8 @@ function scheduleRefresh() {
     refreshTimer = setTimeout(refresh, 150);
 }
 
+let loading = false;
+
 async function refresh() {
     if (state.dragging || state.editing) {
         state.refreshPending = true;
@@ -1117,7 +1119,12 @@ async function refresh() {
     }
     state.refreshPending = false;
     const scrollTop = $pane.scrollTop;
-    await load();
+    loading = true;
+    try {
+        await load();
+    } finally {
+        setTimeout(() => loading = false, 50); // Storage writes made while loading (tidying old entries) don't start another refresh
+    }
     render();
     $pane.scrollTop = scrollTop;
 }
@@ -1135,11 +1142,23 @@ for (const event of ['onCreated', 'onRemoved', 'onChanged', 'onMoved'])
     browser.bookmarks[event].addListener(scheduleRefresh);
 wideQuery.addEventListener('change', render);
 browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.section_order) {
+    if (area !== 'local')
+        return;
+    if (changes.section_order) {
         state.sectionOrder = cleanSectionOrder(changes.section_order.newValue);
         render();
     }
+    // Closed unnamed windows, the Recycle bin, closing times and keep-times all live here: stay current with them
+    if (!loading && Object.keys(changes).some(key => key.startsWith('ls:') || key.endsWith('_days')))
+        scheduleRefresh();
 });
+// Another view or the right-click menu changed something
+browser.runtime.onMessage.addListener(message => {
+    if (message?.type === 'lsChanged')
+        scheduleRefresh();
+});
+// Coming back to a view that was hidden: catch up
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && scheduleRefresh());
 
 
 // ─── Actions ────────────────────────────────────────────────────────────────
@@ -1834,6 +1853,19 @@ document.addEventListener('click', async event => {
     }
     if ($head && !$target.closest('input')) {
         const key = $head.dataset.group;
+        // Second click on the same window soon after: a double-click. (Firefox loses the real dblclick event
+        // because the first click redraws the list.)
+        const now = Date.now();
+        const double = lastHeadClick.key === key && now - lastHeadClick.time < DOUBLE_CLICK_MS;
+        lastHeadClick = double ? { key: '', time: 0 } : { key, time: now };
+        if (double) {
+            if (!isWide() && lastHeadClick.toggled !== false) { // Undo the first click's open/close
+                state.expanded.has(key) ? state.expanded.delete(key) : state.expanded.add(key);
+                saveExpanded();
+                render();
+            }
+            return onHeadDoubleClick(key, $target);
+        }
         if (isWide()) {
             if ($head.closest('#nav')) {
                 state.activeGroupKey = key;
@@ -1913,13 +1945,16 @@ document.addEventListener('contextmenu', event => {
     openMenu(groupMenuItems(group), null, event.clientX, event.clientY);
 });
 
-// Double-click an open window: switch to it. Double-click the name of a closed or stashed window: rename it.
-document.addEventListener('dblclick', event => {
-    const $target = /** @type {HTMLElement} */ (event.target);
-    const $head = $target.closest('.ghead');
-    if (!$head || $target.closest('input, button'))
-        return;
-    const group = groupsByKey.get($head.dataset.group);
+const DOUBLE_CLICK_MS = 450;
+/** @type {{ key: string, time: number, toggled?: boolean }} */ let lastHeadClick = { key: '', time: 0 };
+
+/**
+ * Double-click an open window: switch to it. Double-click the name of a closed or stashed window: rename it.
+ * @param {string} key
+ * @param {HTMLElement} $target
+ */
+function onHeadDoubleClick(key, $target) {
+    const group = groupsByKey.get(key);
     if (!group)
         return;
     if (group.open) {
@@ -1927,10 +1962,12 @@ document.addEventListener('dblclick', event => {
             browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
         return;
     }
-    const $name = $target.closest('.gname');
-    if ($name)
-        startRename(group, $name);
-});
+    if ($target.closest('.gname')) {
+        const $name = document.querySelector(`.ghead[data-group="${CSS.escape(key)}"] .gname`);
+        if ($name)
+            startRename(group, /** @type {HTMLElement} */ ($name));
+    }
+}
 
 document.addEventListener('keydown', event => {
     const $head = /** @type {HTMLElement} */ (event.target).closest?.('.ghead[tabindex="0"]');

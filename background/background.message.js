@@ -28,8 +28,24 @@ browser.runtime.onMessageExternal.addListener((request, sender) => onMessage(EXT
 function onMessage(fnCollection, request, sender) {
     /** @type {Function?} */
     const fn = fnCollection[request.type];
-    return fn ? fn(request, sender) :
-        new Error(`Missing or unrecognised message/request type: ${request.type}`);
+    if (!fn)
+        return new Error(`Missing or unrecognised message/request type: ${request.type}`);
+    const result = fn(request, sender);
+    if (fnCollection === INTERNAL && changesWindows(request.type))
+        Promise.resolve(result).finally(announceChange);
+    return result;
+}
+
+/** Requests that only read: no need to tell open views to refresh. */
+const READ_ONLY = new Set(['mirrorInfo', 'historyTrash', 'historyClosedTimes', 'historyVersions', 'help', 'openManager', 'menuPrompt', 'backupExport', 'warn']);
+/** @param {string} type @returns {boolean} */
+const changesWindows = type => !READ_ONLY.has(type) && /^(mirror|loose|history|panel|update|action|backup|managerNewWindow)/.test(type);
+
+let announceTimer = 0;
+/** Tell every open sidebar, toolbar panel and full page that something changed, so they all stay current. */
+function announceChange() {
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(() => browser.runtime.sendMessage({ type: 'lsChanged' }).catch(() => {}), 100);
 }
 
 /**
