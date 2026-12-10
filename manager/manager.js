@@ -638,14 +638,15 @@ const ICONS = {
 function iconButton(action, icon, label, cls = '') {
     const NS = 'http://www.w3.org/2000/svg';
     const $svg = document.createElementNS(NS, 'svg');
-    $svg.setAttribute('viewBox', '0 0 16 16');
-    $svg.setAttribute('aria-hidden', 'true');
+    // Size and colours set on the icon itself, so it draws even if a style doesn't apply
+    for (const [name, value] of Object.entries({ viewBox: '0 0 16 16', width: '15', height: '15', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }))
+        $svg.setAttribute(name, value);
     for (const d of ICONS[icon]) {
         const $path = document.createElementNS(NS, 'path');
         $path.setAttribute('d', d);
         $svg.append($path);
     }
-    const $b = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: `iconBtn ${cls}`.trim(), dataset: { action }, title: label, 'aria-label': label }));
+    const $b = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: `iconBtn ${cls}`.trim(), dataset: { action, tip: label }, 'aria-label': label }));
     $b.append($svg);
     return $b;
 }
@@ -2216,6 +2217,62 @@ async function moveItems(items, section, index) {
         await browser.tabs.remove(tabs.map(t => t.id));
 }
 
+
+// ─── Tooltips ───────────────────────────────────────────────────────────────
+// Firefox doesn't show the usual hover tooltips in the toolbar panel, so buttons get their own: hold the mouse
+// on one (or focus it with the keyboard) and what it does appears below it.
+
+const $tip = h('div', { id: 'tip', role: 'tooltip', hidden: true });
+document.body.append($tip);
+let tipTimer = 0;
+/** @type {HTMLElement?} */ let tipFor = null;
+
+/** @param {HTMLElement} $el */
+function showTip($el) {
+    $tip.textContent = $el.dataset.tip;
+    $tip.hidden = false;
+    const box = $el.getBoundingClientRect();
+    const tip = $tip.getBoundingClientRect();
+    const left = Math.min(Math.max(4, box.left + box.width / 2 - tip.width / 2), innerWidth - tip.width - 4);
+    const top = box.bottom + 6 + tip.height > innerHeight ? box.top - tip.height - 6 : box.bottom + 6;
+    $tip.style.left = `${left}px`;
+    $tip.style.top = `${top}px`;
+}
+function hideTip() {
+    clearTimeout(tipTimer);
+    tipFor = null;
+    $tip.hidden = true;
+}
+/** @param {EventTarget} target @returns {HTMLElement?} */
+const tipTarget = target => {
+    const $el = /** @type {HTMLElement} */ (target).closest?.('button[data-tip], button[title]');
+    if ($el?.title) { // Plain buttons with a title: use the same tooltip instead
+        $el.dataset.tip = $el.title;
+        $el.setAttribute('aria-label', $el.getAttribute('aria-label') ?? $el.title);
+        $el.removeAttribute('title');
+    }
+    return $el?.dataset.tip ? $el : null;
+};
+document.addEventListener('mouseover', event => {
+    const $el = tipTarget(event.target);
+    if ($el === tipFor)
+        return;
+    hideTip();
+    if (!$el)
+        return;
+    tipFor = $el;
+    tipTimer = setTimeout(() => tipFor === $el && $el.isConnected && showTip($el), 450);
+});
+document.addEventListener('focusin', event => {
+    const $el = tipTarget(event.target);
+    hideTip();
+    if ($el?.matches(':focus-visible')) {
+        tipFor = $el;
+        showTip($el);
+    }
+});
+for (const type of ['mousedown', 'scroll', 'focusout', 'keydown'])
+    document.addEventListener(type, hideTip, true);
 
 // ─── Status and dialog ──────────────────────────────────────────────────────
 

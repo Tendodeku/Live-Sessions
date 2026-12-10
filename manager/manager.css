@@ -647,3 +647,18 @@ body.look-accent .iconBtn[data-action=focusWindow], body.look-accent .iconBtn[da
 /* Sidebar and full page: the tab-moving buttons show when you point at a window. The panel always shows them. */
 body:not(.panel) .gactions .quick { display: none; }
 body:not(.panel) .ghead:hover .quick, body:not(.panel) .ghead:focus-within .quick { display: inline-flex; }
+#tip {
+    position: fixed;
+    z-index: 30;
+    max-width: 260px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.35;
+    pointer-events: none;
+    color: var(--text-color);
+    background: var(--surface-2);
+    border: 1px solid var(--popup-border-color);
+    box-shadow: 0 4px 14px rgb(0 0 0 / .35);
+}
+#tip[hidden] { display: none; }
