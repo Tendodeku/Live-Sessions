@@ -108,6 +108,12 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 ### Colour in the sidebar and full page (user request, 2026-12-09)
 - The manager uses the toolbar panel's palette: teal-blue gradient top bar with the logo (and name on the full page), state dots before every window (green saved, grey unnamed, purple private, green ring closed, grey ring unnamed-closed, blue dashed stashed, blue filled "back", dotted other computer, amber needs setup), coloured section chips (Open teal, Needs setup amber, Stashed blue, Closed green, Recycle bin rose), the current window highlighted like the panel's "This window" card, count pills, teal Go/Open buttons, a coloured line beside an expanded window's tabs. Light and dark both covered.
 
+### One tool in three sizes, multi-select, stash windows (user requests, 2026-12-09) — 1.5.0
+- The toolbar panel runs the manager itself (`popup/panel.html` loads `manager/manager.js` with `data-mode="panel"`): every sidebar feature works there. Panel extras: a "This window" strip (name, Stash, Snooze…, Duplicate, Close duplicates), a **Move tab here** button on other open windows, the panel closes after going somewhere. The old `panel.js`/`panel.css` are gone.
+- Windows can be selected (tick box on hover, Ctrl+click, Shift+click for a range). A bar offers Open, Stash, Move to Closed, Merge…, Close and Delete, each only when it fits at least one selected window; results are reported in one status line.
+- Stash windows: stashing sets `keep` in the folder's title data. A window with `keep` goes back to Stashed whenever it's closed; ordinary named windows still go to Closed. ⋯ → "Back to Stashed when closed" toggles it; moving a window to Closed clears it. (The user first asked for all named windows to go to Stashed, then chose this.)
+- Look: "card catalogue", taken from the icon. Section headings are coloured tabs on a rule (Open teal, Needs setup amber, Stashed blue, Closed green-grey, Recycle bin red), sentence case. Each window has a state edge in the same colours and a gold bookmark ribbon when it's kept in bookmarks. The current window is a raised card with an offset dark outline. Tags are separate chips. Keyboard: window headers are focusable; arrows, Enter, Space, Ctrl+Space, context-menu key.
+
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
 - Plain JavaScript, Manifest V2, background page.
 - Window names are stored with `browser.sessions.setWindowValue(windowId, 'givenName', ...)` (see `name.js`). These survive only when Firefox itself restores the window.

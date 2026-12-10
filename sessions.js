@@ -9,10 +9,11 @@ import { parseTitleJSON } from './background/stash.prop.js';
  * @property {number} [until] - Stashed with a snooze: comes back at this time (ms)
  * @property {boolean} [woke] - Snooze is over (and it wasn't reopened automatically)
  * @property {string} [note] - One line about why it was stashed
+ * @property {boolean} [keep] - A stash window: goes back to Stashed whenever it's closed, until set to close normally
  * @property {boolean} [unnamed] - Saved automatically when an unnamed window closed; the name is its first tab's title
  */
 
-const META_KEYS = ['stashed', 'until', 'woke', 'note', 'unnamed'];
+const META_KEYS = ['stashed', 'until', 'woke', 'note', 'unnamed', 'keep'];
 export const NOTE_MAX = 200;
 export const MAX_DAYS = 365;
 
@@ -42,6 +43,7 @@ export function folderTitle(name, lsid, meta = {}) {
         if (meta.note) data.note = String(meta.note).slice(0, NOTE_MAX);
     }
     if (meta.unnamed) data.unnamed = true;
+    if (meta.keep) data.keep = true;
     return `${name} ${JSON.stringify(data)}`;
 }
 

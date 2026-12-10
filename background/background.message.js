@@ -220,6 +220,8 @@ const INTERNAL = {
 
     /** @param {{ folderId: BNodeId, until?: number, note?: string, clearWoke?: boolean }} request */
     mirrorSetStashInfo: ({ folderId, until, note, clearWoke }) => Mirror.setStashInfo(folderId, { until, note, clearWoke }),
+    /** Make a window a stash window (back to Stashed whenever closed) or an ordinary one. */
+    mirrorSetKeepStashed: ({ folderId, keep }) => Mirror.setKeepStashed(folderId, keep),
 
     /** When each closed window was closed, and after how many days unused ones expire. */
     async historyClosedTimes() {
@@ -265,7 +267,7 @@ const INTERNAL = {
     /** @param {{ windowId?: WindowId, folderId?: BNodeId }} request */
     mirrorRemoveDuplicates: ({ windowId, folderId }) => Mirror.removeDuplicates({ windowId, folderId }),
 
-    // Toolbar panel (see /popup/panel.js)
+    // Toolbar panel (the manager in compact mode, /popup/panel.html)
 
     /** @param {{ windowId: WindowId, name: string }} request */
     panelSetName: ({ windowId, name }) => LsMenu.setName(windowId, Name.validify(name ?? '')),

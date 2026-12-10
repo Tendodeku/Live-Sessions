@@ -81,7 +81,7 @@
             <ul>
               <li><strong>Open windows</strong> with their live tabs.</li>
               <li><strong>Stashed</strong>: windows you put away on purpose. They stay until you delete them.</li>
-              <li><strong>Closed windows</strong>: every window you closed, named or not, ready to reopen for a while.</li>
+              <li><strong>Closed windows</strong>: windows you closed, named or not, ready to reopen for a while. Stash windows go back to Stashed instead.</li>
               <li>Windows from your <strong>other computers</strong>, merged by name. A window only saved elsewhere is listed as <em>on Laptop</em>, for example.</li>
             </ul>
           </article>
@@ -112,6 +112,8 @@
               <li><strong>Add missing tabs from &lt;computer&gt;</strong> brings in tabs that the same window has on another computer. <strong>Close duplicate tabs</strong> tidies a window up.</li>
               <li>Closed windows you haven't used in 3 months are tagged <em>unused 3+ months</em>.</li>
               <li><strong>Double-click</strong> a name to rename it.</li>
+              <li><strong>Select several windows</strong>: tick the box that shows when you hover a window (or <kbd>Ctrl</kbd>+click it; <kbd>Shift</kbd>+click selects everything in between). A bar at the top then opens, stashes, moves to Closed, merges, closes or deletes them all at once. <kbd>Esc</kbd> clears the selection.</li>
+              <li><strong>Back to Stashed when closed</strong> (in ⋯): a window you've stashed stays a stash window. Reopen it, use it, close it, and it goes back to Stashed rather than Closed. Untick it in ⋯ (or move the window to Closed windows) to make it an ordinary window again.</li>
               <li><strong>+ Window</strong> opens a new window; give it a name to keep it saved. <strong>Sort</strong> orders windows by your own order, name, recent use or number of tabs.</li>
             </ul>
           </article>
@@ -202,7 +204,7 @@
       <!-- Panel -->
       <section id="panel">
         <h2>The toolbar panel</h2>
-        <p>Click the Live Sessions toolbar button or press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span>.</p>
+        <p>Click the Live Sessions toolbar button or press <span data-shortcut="_execute_browser_action"><kbd>F1</kbd></span>. The panel is the sidebar in a smaller size: every list, menu and action in the sidebar works here too, and the full page is the roomiest version of the same thing.</p>
         <p class="small muted">Don't see the button? Click the 🧩 Extensions button, find Live Sessions, and choose <em>Pin to Toolbar</em>.</p>
         <div class="cards">
           <article class="card">
@@ -210,16 +212,16 @@
             <p>Type a name and press <kbd>Enter</kbd> to keep the window saved (a green <strong>✓ Saved</strong> shows it is). Clear the name to stop saving it. <strong>Stash</strong>, <strong>Snooze…</strong> (stash with a note, or until a time), <strong>Duplicate</strong> and <strong>Close duplicates</strong> are right below.</p>
           </article>
           <article class="card">
-            <h3>Other windows</h3>
-            <p>Open windows, Stashed and Closed (in the order you chose in the sidebar), then windows only on other computers. Click one to switch to it or reopen it.</p>
+            <h3>Every window</h3>
+            <p>Below the strip: the same lists as the sidebar, in the order you chose. Click a window to see its tabs, <strong>Go</strong> or <strong>Open</strong> to switch to it, ⋯ for everything else.</p>
           </article>
           <article class="card">
             <h3>Move tabs</h3>
-            <p>Hover a window: <strong>Move tab here</strong> moves the selected tab(s) to an open window, <strong>Save tab here</strong> puts them into a closed one. <kbd>Shift</kbd>+click a window to take the tab along and go there.</p>
+            <p><strong>Move tab here</strong> moves the selected tab(s) to an open window; <strong>Save tab here</strong> (in ⋯) puts them into a closed one. <kbd>Shift</kbd>+click <strong>Move tab here</strong> to go along with the tab.</p>
           </article>
         </div>
-        <p>The search box finds windows by name or by the tabs inside. Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> and <kbd>Enter</kbd> (<kbd>Shift</kbd>+<kbd>Enter</kbd> takes the tab along, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> moves it without going).</p>
-        <p>Dots: <strong style="color:#2fb344">●</strong> saved and open, ● open but not saved, ○ closed, dashed ○ stashed.</p>
+        <p>The search box finds windows by name or by the tabs inside. <kbd>Enter</kbd> goes to the first match; <kbd>&darr;</kbd> moves into the list, where <kbd>&uarr;</kbd> <kbd>&darr;</kbd> pick a window, <kbd>Enter</kbd> goes to it (<kbd>Shift</kbd>+<kbd>Enter</kbd> takes this tab along), <kbd>Space</kbd> shows its tabs and <kbd>Ctrl</kbd>+<kbd>Space</kbd> selects it.</p>
+        <p>How to read a window: a <strong style="color:#e0a526">gold ribbon</strong> means it's kept in your bookmarks (grey: not named yet). The coloured edge says where it is: teal open, purple private, blue stashed, green-grey closed, amber needs setup. The window you're in is the raised card with the dark outline.</p>
 
         <h3 id="switch-shortcuts">Quick switch</h3>
         <p><span data-shortcut="switch-next"><kbd>Alt</kbd>+<kbd>Q</kbd></span> and <span data-shortcut="switch-previous"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span> switch to the next and previous window without opening the panel. Named windows come first, in alphabetical order.</p>

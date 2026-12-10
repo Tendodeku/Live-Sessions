@@ -651,7 +651,7 @@ await test('closed unnamed windows are kept (not in bookmarks); reopen, name, ex
     // Naming one keeps it as a saved (bookmarked) window
     const b = await History.addLoose({ name: 'Recipes', children: [{ title: 'R', url: 'https://r.example/' }] });
     const folder = await Mirror2.keepLoose(b.id, 'Dinner ideas', { stashed: true, note: 'for Sunday' });
-    assert.equal(folder.title, 'Dinner ideas {"lsid":"' + Mirror2.parseFolderTitle(folder.title)[1] + '","stashed":true,"note":"for Sunday"}');
+    assert.equal(folder.title, 'Dinner ideas {"lsid":"' + Mirror2.parseFolderTitle(folder.title)[1] + '","stashed":true,"note":"for Sunday","keep":true}');
     assert.deepEqual(urlsIn(folder), ['https://r.example/']);
     // Expiry sends it to the Recycle bin; restoring brings it back to the list, not to bookmarks
     const c = await History.addLoose({ name: 'Old tabs', children: [{ title: 'O', url: 'https://o.example/' }], time: Date.now() - 20 * 86400000 });
@@ -763,6 +763,32 @@ await test('stashes keep a note and a snooze; when it ends the window reopens, o
     assert.equal(B.nodes.get(g.id).title, 'Later {"lsid":"snooze0002","stashed":true}');
     await Mirror2.wake(g.id); // No snooze: nothing happens
     assert.ok(B.nodes.has(g.id));
+});
+
+await test('a stash window goes back to Stashed when closed; ordinary named windows go to Closed', async () => {
+    const openAndSave = async (id, name) => {
+        addWindow({ id, name, urls: [`https://${id}.example/`] });
+        browser.windows.onCreated.fire({ id });
+        browser.tabs.onCreated.fire({ windowId: id });
+        await sleep(DEBOUNCE + 500);
+        return folderNamed(name);
+    };
+    const info = f => Mirror2.parseFolderTitle(B.nodes.get(f.id).title);
+    const plain = await openAndSave(600, 'Plain window');
+    const kept = await openAndSave(601, 'Stash window');
+    await Mirror2.setKeepStashed(kept.id, true);
+    await sleep(DEBOUNCE + 500); // A sync of the open window keeps the mark
+    assert.equal(info(kept)[3].keep, true);
+    closeWindow(600);
+    closeWindow(601);
+    await sleep(2500);
+    assert.equal(info(plain)[2], false, 'ordinary window goes to Closed');
+    assert.equal(info(kept)[2], true, 'stash window goes back to Stashed');
+    await assert.rejects(Mirror2.setKeepStashed(kept.id, false), /Closed/);
+    await Mirror2.setStashed(kept.id, false);
+    assert.ok(!info(kept)[3].keep, 'moving it to Closed makes it ordinary');
+    await Mirror2.setStashed(plain.id, true);
+    assert.equal(info(plain)[3].keep, true, 'stashing makes it a stash window');
 });
 
 await test('the Live Sessions folder is found wherever it is moved', async () => {

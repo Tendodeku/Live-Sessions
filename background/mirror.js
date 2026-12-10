@@ -173,7 +173,7 @@ function onWindowRemoved(windowId) {
     if (ownRemovals.delete(windowId) || !settled)
         return;
     if (lsid)
-        History.markClosed(lsid); // Starts its time under "Closed"
+        setTimeout(() => stashClosed(lsid).catch(e => console.warn('Mirror: cannot stash closed window', e)), UNNAMED_SAVE_DELAY_MS);
     else if (snapshot?.length)
         setTimeout(() => saveClosedUnnamed(snapshot).catch(e => console.warn('Mirror: cannot keep closed window', e)), UNNAMED_SAVE_DELAY_MS);
 }
@@ -345,8 +345,8 @@ const newLsid = () => crypto.randomUUID().replaceAll('-', '').slice(0, 10);
  * @returns {Promise<BNode>}
  */
 async function ensureWindowFolder(lsid, name) {
-    const title = folderTitle(name, lsid);
     const folder = await findWindowFolder(lsid);
+    const title = folderTitle(name, lsid, { keep: folder ? parseFolderTitle(folder.title)[3].keep : false });
     if (folder) {
         if (folder.title !== title)
             await browser.bookmarks.update(folder.id, { title });
@@ -660,7 +660,7 @@ export async function stash(windowId, { until, note } = {}) {
         const folder = await findWindowFolder(lsid);
         if (!folder)
             throw new Error('Could not find the window’s saved folder');
-        await browser.bookmarks.update(folder.id, { title: folderTitle(name, lsid, { stashed: true, until, note }) });
+        await browser.bookmarks.update(folder.id, { title: folderTitle(name, lsid, { stashed: true, keep: true, until, note }) });
         // Closing the last window would quit Firefox
         const normalWindows = await browser.windows.getAll({ windowTypes: ['normal'] });
         if (normalWindows.length <= 1)
@@ -693,7 +693,7 @@ export async function setStashed(folderId, stashed, { until, note } = {}) {
     if (await windowIdOfLsid(lsid))
         return; // The window is open; it is neither closed nor stashed
     const meta = parseFolderTitle(folder.title)[3];
-    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, stashed, woke: false, until: until ?? meta.until, note: note ?? meta.note, unnamed: stashed ? false : meta.unnamed }) });
+    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, stashed, keep: stashed, woke: false, until: until ?? meta.until, note: note ?? meta.note, unnamed: stashed ? false : meta.unnamed }) });
     if (stashed && until)
         scheduleSnooze(folderId, until);
     await History.markClosed(lsid); // Its time under Closed or Stashed starts now
@@ -1183,7 +1183,7 @@ export async function keepLoose(id, name, { stashed = false, until, note } = {})
     if (!entry)
         throw new Error('That window is no longer kept');
     const lsid = newLsid();
-    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name, lsid, { stashed, until, note }) });
+    const folder = await browser.bookmarks.create({ parentId: await getDeviceFolderId(), title: folderTitle(name, lsid, { stashed, keep: stashed, until, note }) });
     await History.createBookmarks(entry.children, folder.id);
     if (stashed && until)
         scheduleSnooze(folder.id, until);
@@ -1196,6 +1196,38 @@ export async function keepLoose(id, name, { stashed = false, until, note } = {})
  * @returns {{ title: string, url: string }[]}
  */
 const flatBookmarks = children => children.flatMap(child => child.url ? [{ title: child.title, url: child.url }] : flatBookmarks(child.children ?? []));
+
+/**
+ * A named window was closed. A stash window (stashed once, not since set to close normally) goes back under
+ * "Stashed windows"; any other goes under "Closed windows".
+ * @param {string} lsid
+ */
+async function stashClosed(lsid) {
+    if (await windowIdOfLsid(lsid))
+        return; // Came back (e.g. restored)
+    const folder = await findWindowFolder(lsid);
+    if (folder) {
+        const [name, , stashed, meta] = parseFolderTitle(folder.title);
+        if (meta.keep && !stashed)
+            await browser.bookmarks.update(folder.id, { title: folderTitle(name, lsid, { keep: true, note: meta.note, stashed: true }) });
+    }
+    await History.markClosed(lsid); // Its time under Stashed or Closed starts now
+}
+
+/**
+ * Make a window a stash window (goes back to Stashed whenever it's closed) or an ordinary one.
+ * @param {BNodeId} folderId
+ * @param {boolean} keep
+ */
+export async function setKeepStashed(folderId, keep) {
+    const [folder] = await browser.bookmarks.get(folderId);
+    const [name, lsid, stashed, meta] = parseFolderTitle(folder.title);
+    if (!lsid)
+        throw new Error('Not a Live Sessions window');
+    if (stashed && !keep)
+        throw new Error('Move it to Closed windows instead');
+    await browser.bookmarks.update(folderId, { title: folderTitle(name, lsid, { ...meta, keep }) });
+}
 
 /**
  * Earlier versions kept unnamed closed windows as bookmark folders: move them to local storage.

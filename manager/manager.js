@@ -56,8 +56,13 @@ import { folderTitle, parseFolderTitle, snoozePresets, formatWhen, toLocalInput,
 /** @typedef {Category | 'bin'} Section - A list in the sidebar (window categories, and the Recycle bin) */
 /** @typedef {'custom' | 'name' | 'recent' | 'tabs'} SortMode */
 
-const IS_PAGE = location.hash === '#page';
-document.body.classList.add(IS_PAGE ? 'page' : 'sidebar');
+/** Where this runs: the toolbar panel (compact), the sidebar, or the full page (roomiest). Same features in all three. */
+const MODE = document.body.dataset.mode === 'panel' ? 'panel' : location.hash === '#page' ? 'page' : 'sidebar';
+const IS_PAGE = MODE === 'page';
+const IS_PANEL = MODE === 'panel';
+document.body.classList.add(MODE);
+/** The toolbar panel closes once you've gone somewhere. */
+const doneInPanel = () => { if (IS_PANEL) window.close(); };
 const wideQuery = matchMedia('(min-width: 760px)');
 const isWide = () => IS_PAGE && wideQuery.matches;
 
@@ -78,6 +83,8 @@ const state = {
     /** @type {WindowId?} */ currentWindowId: null,
     query: '',
     /** @type {Set<string>} */ selected: new Set(),
+    /** Selected windows (group keys), for acting on several at once. @type {Set<string>} */ selectedGroups: new Set(),
+    /** @type {string?} */ lastClickedGroup: null,
     /** @type {string?} */ lastClickedKey: null,
     /** @type {Set<string>} */ expanded: new Set(readExpanded()),
     /** @type {string?} */ activeGroupKey: null,
@@ -179,6 +186,7 @@ async function load() {
             const openGroup = lsid && openByLsid.get(lsid);
             if (openGroup) {
                 openGroup.ownFolder = folder; // Window is open; its live tabs are shown instead
+                openGroup.meta = { keep: meta.keep };
                 continue;
             }
             const group = makeGroup(`f:${folder.id}`, name, { ownFolder: folder, lsid, stashed, meta, lastUsed: folderTime(folder) });
@@ -226,6 +234,9 @@ async function load() {
     for (const key of state.selected)
         if (!itemsByKey.has(key))
             state.selected.delete(key);
+    for (const key of state.selectedGroups)
+        if (!groupsByKey.has(key))
+            state.selectedGroups.delete(key);
     if (!groupsByKey.has(state.activeGroupKey))
         state.activeGroupKey = `w:${state.currentWindowId}`;
 }
@@ -370,6 +381,7 @@ function h(tag, props = {}, ...children) {
 
 function render() {
     document.body.classList.toggle('wide', isWide());
+    if (IS_PANEL) renderHere();
     $sort.value = state.sort;
     const query = state.query.toLowerCase();
     /** @type {[Section, string, { group: Group, filter: Set<string> | true }[]][]} */
@@ -550,6 +562,8 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (nav && group.key === state.activeGroupKey) classes.push('active');
 
     const actions = h('span', { class: 'gactions' });
+    if (IS_PANEL && !nav && !title && !isCurrent && (group.open ? group.open.incognito === currentIsPrivate() : group.ownFolder && !currentIsPrivate()))
+        actions.append(h('button', { type: 'button', class: 'quick', dataset: { action: 'moveTabHere' }, title: group.open ? 'Move this tab to that window (Shift: and go there)' : 'Save this tab into that window and close it here', text: group.open ? 'Move tab here' : 'Save tab here' }));
     if (!nav) {
         if (group.open && !isCurrent)
             actions.append(h('button', { type: 'button', dataset: { action: 'focusWindow' }, title: 'Switch to this window', text: 'Go' }));
@@ -575,13 +589,16 @@ function groupHeader(group, { nav, title, expanded } = {}) {
         tags.push('unused 3+ months');
     if (group.meta.woke) classes.push('woke');
 
-    return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null },
+    if (state.selectedGroups.has(group.key)) classes.push('picked');
+    const $pick = title ? null : h('input', { type: 'checkbox', class: 'gpick', checked: state.selectedGroups.has(group.key), 'aria-label': `Select ${displayName(group)}`, tabindex: '-1' });
+    return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null, tabindex: title ? null : '0', role: title ? null : 'button', 'aria-expanded': nav || title ? null : String(!!expanded) },
+        $pick,
         h('span', { class: 'caret', text: '▸' }),
         h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
         h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
-        tags.length ? h('span', { class: 'tag', text: tags.join(' · '), title: left !== null && left <= 3 ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null }) : null,
+        ...tags.map(tag => h('span', { class: 'tag', text: tag, title: /^goes /.test(tag) ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null })),
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
     );
@@ -636,6 +653,8 @@ function groupMenuItems(group) {
         }
         if (selected.length && section)
             items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
+        if (group.open.id !== state.currentWindowId && group.open.incognito === currentIsPrivate())
+            items.push({ label: 'Move this tab here', run: () => moveCurrentTab(group, false) });
         items.push({ label: 'Duplicate window…', run: () => openCopy(group) });
         items.push({ label: 'New tab in window', run: () => browser.tabs.create({ windowId: group.open.id }) });
         items.push(...mergeItems(group, { windowId: group.open.id }));
@@ -643,6 +662,8 @@ function groupMenuItems(group) {
         items.push({ label: 'Merge windows into this one…', run: () => mergeInto(group) });
         if (group.lsid)
             items.push({ label: 'Version history…', run: () => showVersions(group) });
+        if (group.ownFolder && group.name)
+            items.push(keepStashedItem(group));
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
         return items;
     }
@@ -673,6 +694,8 @@ function groupMenuItems(group) {
         items.push({ label: group.meta.unnamed ? 'Name and keep…' : 'Rename…', run: () => startRenameByKey(group.key) });
     if (selected.length && section)
         items.push({ label: `Move ${selected.length} selected tab(s) here`, run: () => bringSelected(group) });
+    if (group.ownFolder && !currentIsPrivate())
+        items.push({ label: 'Save this tab here', run: () => moveCurrentTab(group, false) });
     if (group.ownFolder) {
         items.push(...mergeItems(group, { folderId: group.ownFolder.id }));
         items.push({ label: 'Remove duplicate tabs', run: () => removeDuplicates(group, { folderId: group.ownFolder.id }) });
@@ -687,6 +710,8 @@ function groupMenuItems(group) {
                 items.push({ label: 'Clear “back” mark', run: () => setStashInfo(group, { until: 0, clearWoke: true }) });
             items.push({ label: 'Move to Closed windows', run: () => setStashed(group, false) });
         } else {
+            if (!group.meta.unnamed)
+                items.push(keepStashedItem(group));
             items.push({ label: 'Move to Stashed', run: () => setStashed(group, true) });
             items.push({ label: 'Stash with snooze or note…', run: () => stashDialog(group) });
         }
@@ -695,6 +720,75 @@ function groupMenuItems(group) {
         items.push({ label: 'Delete saved window…', run: () => deleteSaved(group), danger: true });
     return items;
 }
+
+/**
+ * Toolbar panel: a strip for the window you're in (name it, stash it, tidy it), above the full list.
+ */
+function renderHere() {
+    const group = groupsByKey.get(`w:${state.currentWindowId}`);
+    const $here = $('here');
+    if (!group) {
+        $here.hidden = true;
+        return;
+    }
+    $here.hidden = false;
+    let $name = /** @type {HTMLInputElement?} */ ($here.querySelector('.hereName'));
+    if (!$name) {
+        $name = h('input', { type: 'text', class: 'hereName', autocomplete: 'off', spellcheck: 'false', placeholder: 'Name this window to keep it saved', 'aria-label': 'Name of this window' });
+        const save = async () => {
+            const g = groupsByKey.get(`w:${state.currentWindowId}`);
+            if (g && Name.validify($name.value) !== g.name) {
+                await commitRename(g, $name.value);
+                scheduleRefresh();
+            }
+        };
+        $name.addEventListener('keydown', event => {
+            if (event.key === 'Enter') { save(); $search.focus(); }
+            else if (event.key === 'Escape' && $name.value !== groupsByKey.get(`w:${state.currentWindowId}`)?.name) {
+                $name.value = groupsByKey.get(`w:${state.currentWindowId}`)?.name ?? '';
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        });
+        $name.addEventListener('change', save);
+        const button = (label, title, run) => {
+            const $b = h('button', { type: 'button', title, text: label });
+            $b.addEventListener('click', () => run(groupsByKey.get(`w:${state.currentWindowId}`)));
+            return $b;
+        };
+        $here.replaceChildren(
+            h('div', { class: 'hereTop' }, h('span', { class: 'dot' }), $name),
+            h('div', { class: 'hereStatus' }),
+            h('div', { class: 'hereActions' },
+                button('Stash', 'Close this window and keep it under Stashed windows', g => stashWindow(g)),
+                button('Snooze…', 'Stash with a note, or until a time when it comes back by itself', g => stashDialog(g)),
+                button('Duplicate', 'Open the same tabs in a new, unsaved window', g => openCopy(g, { ask: false })),
+                button('Close duplicates', 'Close tabs that are open twice in this window', g => removeDuplicates(g, { windowId: g.open.id })),
+            ),
+        );
+    }
+    if (document.activeElement !== $name)
+        $name.value = group.name;
+    $here.querySelector('.dot').className = `dot ${dotClass(group)}`;
+    const tabs = `${tabCount(group)} tab${tabCount(group) === 1 ? '' : 's'}`;
+    const days = state.expireDays;
+    $here.querySelector('.hereStatus').textContent = group.open.incognito ? `Private, not saved. ${tabs}.`
+        : group.name ? `Saved. ${tabs}, kept up to date as you go.${group.meta.keep ? ' Goes back to Stashed when closed.' : ''}`
+            : `Not named. ${tabs}. ${days > 0 ? `Kept ${days} days after closing.` : 'Kept after closing.'}`;
+    for (const $b of $here.querySelectorAll('.hereActions button:nth-child(-n+2)'))
+        /** @type {HTMLButtonElement} */ ($b).disabled = group.open.incognito;
+    $here.classList.toggle('private', group.open.incognito);
+}
+
+/**
+ * Menu item that turns "goes back to Stashed when closed" on or off.
+ * @param {Group} group
+ */
+const keepStashedItem = group => ({
+    label: group.meta.keep ? '✓ Back to Stashed when closed' : 'Back to Stashed when closed',
+    run: () => runBg({ type: 'mirrorSetKeepStashed', folderId: group.ownFolder.id, keep: !group.meta.keep },
+        group.meta.keep ? `"${displayName(group)}" now goes to Closed windows when closed` : `"${displayName(group)}" now goes back to Stashed when closed`),
+});
 
 /**
  * @param {Group} group
@@ -767,8 +861,157 @@ function updateSelectionUI() {
     for (const $row of document.querySelectorAll('.row'))
         $row.classList.toggle('selected', state.selected.has($row.dataset.key));
     $('selectionBar').hidden = !state.selected.size;
-    $('selectionCount').textContent = `${state.selected.size} selected`;
+    $('selectionCount').textContent = `${state.selected.size} tab${state.selected.size === 1 ? '' : 's'} selected`;
+    for (const $head of document.querySelectorAll('.ghead[data-group]')) {
+        const picked = state.selectedGroups.has($head.dataset.group);
+        $head.classList.toggle('picked', picked);
+        const $box = /** @type {HTMLInputElement?} */ ($head.querySelector('.gpick'));
+        if ($box) $box.checked = picked;
+    }
+    document.body.classList.toggle('picking', state.selectedGroups.size > 0);
+    renderWindowBar();
 }
+
+/** @returns {Group[]} */
+const selectedGroups = () => [...state.selectedGroups].map(key => groupsByKey.get(key)).filter(Boolean);
+
+/**
+ * The bar for acting on several selected windows at once. Only actions that fit at least one of them are offered.
+ */
+function renderWindowBar() {
+    const groups = selectedGroups();
+    const $bar = $('windowBar');
+    $bar.hidden = !groups.length;
+    if (!groups.length)
+        return;
+    const count = (list, word = 'window') => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
+    const canOpen = groups.filter(g => !g.open && !g.importFolder);
+    const canStash = groups.filter(g => (g.open && !g.open.incognito) || (!g.open && g.ownFolder && !g.stashed) || g.loose);
+    const canUnstash = groups.filter(g => !g.open && g.ownFolder && g.stashed);
+    const canClose = groups.filter(g => g.open);
+    const canDelete = groups.filter(g => !g.open && (g.ownFolder || g.importFolder || g.loose));
+    const canMerge = groups.length > 1 && groups.some(g => g.open || g.ownFolder);
+    const buttons = [
+        canOpen.length && ['Open', `Open ${count(canOpen)}`, () => bulkOpen(canOpen)],
+        canStash.length && ['Stash', `Stash ${count(canStash)}`, () => bulkStash(canStash)],
+        canUnstash.length && ['Move to Closed', `Move ${count(canUnstash)} to Closed windows`, () => bulkUnstash(canUnstash)],
+        canMerge && ['Merge…', 'Merge the selected windows into one', () => bulkMerge(groups)],
+        canClose.length && ['Close', `Close ${count(canClose, 'open window')}`, () => bulkClose(canClose)],
+        canDelete.length && ['Delete', `Move ${count(canDelete)} to the Recycle bin`, () => bulkDelete(canDelete), 'danger'],
+    ].filter(Boolean);
+    $bar.replaceChildren(h('span', { class: 'barCount', text: `${count(groups)} selected` }));
+    for (const [label, title, run, cls] of buttons) {
+        const $b = h('button', { type: 'button', title, text: label, class: cls });
+        $b.addEventListener('click', run);
+        $bar.append($b);
+    }
+    const $clear = h('button', { type: 'button', class: 'icon', title: 'Clear selection (Esc)', 'aria-label': 'Clear selection', text: '✕' });
+    $clear.addEventListener('click', clearGroupSelection);
+    $bar.append($clear);
+}
+
+function clearGroupSelection() {
+    state.selectedGroups.clear();
+    updateSelectionUI();
+}
+
+/**
+ * Run an action on each window, then report.
+ * @param {Group[]} groups
+ * @param {(group: Group) => Promise<any>} action
+ * @param {(done: number) => string} message
+ */
+async function bulk(groups, action, message) {
+    clearGroupSelection();
+    let done = 0;
+    const failed = [];
+    for (const group of groups) {
+        try {
+            await action(group);
+            done++;
+        } catch (e) {
+            failed.push(`${displayName(group)}: ${e.message}`);
+        }
+    }
+    showStatus(failed.length ? `${message(done)} Not done: ${failed.join('; ')}` : message(done));
+    scheduleRefresh();
+}
+
+const bulkOpen = groups => bulk(groups, group => group.loose
+    ? browser.runtime.sendMessage({ type: 'looseOpen', id: group.loose.id })
+    : browser.runtime.sendMessage({ type: 'mirrorReopen', folderIds: [(group.ownFolder ?? group.others[0].folder).id] }),
+    n => `Opened ${n} window(s).`).then(doneInPanel);
+
+async function bulkStash(groups) {
+    const unnamed = groups.filter(g => g.open ? !g.name : g.loose);
+    if (unnamed.length) {
+        showStatus(`Name ${unnamed.map(displayName).join(', ')} first to stash ${unnamed.length === 1 ? 'it' : 'them'}.`);
+        groups = groups.filter(g => !unnamed.includes(g));
+        if (!groups.length)
+            return;
+    }
+    await bulk(groups, group => group.open
+        ? browser.runtime.sendMessage({ type: 'mirrorStash', windowId: group.open.id })
+        : browser.runtime.sendMessage({ type: 'mirrorSetStashed', folderId: group.ownFolder.id, stashed: true }),
+        n => `Stashed ${n} window(s).`);
+}
+
+const bulkUnstash = groups => bulk(groups, group => browser.runtime.sendMessage({ type: 'mirrorSetStashed', folderId: group.ownFolder.id, stashed: false }),
+    n => `Moved ${n} window(s) to Closed windows.`);
+
+async function bulkClose(groups) {
+    const unsaved = groups.filter(g => g.open.incognito);
+    if (unsaved.length && !await confirmDialog(`${unsaved.length} of these are private windows, which aren't saved. Close them anyway?`, 'Close windows'))
+        return;
+    await bulk(groups, group => browser.windows.remove(group.open.id), n => `Closed ${n} window(s).`);
+}
+
+async function bulkDelete(groups) {
+    const keep = state.binDays > 0 ? `for ${state.binDays} days` : 'until you empty it';
+    if (!await confirmDialog(`Move ${groups.length} window(s) to the Recycle bin? You can restore them from there ${keep}.`, 'Move to Recycle bin'))
+        return;
+    await bulk(groups, group => group.loose
+        ? browser.runtime.sendMessage({ type: 'looseDelete', id: group.loose.id })
+        : browser.runtime.sendMessage({ type: 'mirrorDelete', folderId: (group.ownFolder ?? group.importFolder).id }),
+        n => `Moved ${n} window(s) to the Recycle bin.`);
+}
+
+/**
+ * Merge the selected windows: pick which one the others go into.
+ * @param {Group[]} groups
+ */
+function bulkMerge(groups) {
+    const targets = groups.filter(g => g.open || (g.ownFolder && !g.loose));
+    listDialog('Merge windows', 'Pick the window the others go into. Tabs it already has are skipped; the others close and go to the Recycle bin (copies from other computers are only copied from).',
+        targets.map(target => ({
+            text: displayName(target),
+            detail: `${target.open ? 'open' : target.stashed ? 'stashed' : 'closed'}, ${tabCount(target)} tab(s)`,
+            actions: [{ label: 'Merge into this', run: async () => {
+                const sources = groups.filter(g => g !== target && !g.loose).map(windowRef);
+                clearGroupSelection();
+                await runBg({ type: 'mirrorMergeWindows', sources, target: windowRef(target) }, result => `Merged ${result?.merged ?? sources.length} window(s) into "${displayName(target)}"`);
+            } }],
+        })));
+}
+
+/**
+ * Move this window's selected tab(s) to another window, or save them into a closed one.
+ * @param {Group} group
+ * @param {boolean} go - Also switch to that window
+ */
+async function moveCurrentTab(group, go) {
+    if (group.open) {
+        await browser.runtime.sendMessage({ type: 'action', action: go ? 'bring' : 'send', windowId: group.open.id });
+    } else if (group.ownFolder) {
+        const tabs = await browser.tabs.query({ windowId: state.currentWindowId, highlighted: true });
+        await browser.runtime.sendMessage({ type: 'panelSaveToFolder', folderId: group.ownFolder.id, tabIds: tabs.map(tab => tab.id) })
+            .then(n => showStatus(`Saved ${n ?? tabs.length} tab(s) into "${displayName(group)}"`), e => showStatus(e.message));
+    }
+    if (go || group.open) doneInPanel();
+}
+
+/** @returns {boolean} Whether the window this page belongs to is private */
+const currentIsPrivate = () => !!groupsByKey.get(`w:${state.currentWindowId}`)?.open?.incognito;
 
 
 // ─── Refreshing ─────────────────────────────────────────────────────────────
@@ -823,6 +1066,7 @@ async function goTo(item) {
         const { windowId } = item.section.target;
         await browser.tabs.update(item.id, { active: true });
         await browser.windows.update(windowId, { focused: true });
+        doneInPanel();
         return;
     }
     if (item.kind === 'link') {
@@ -1094,6 +1338,8 @@ function toolsMenuItems() {
         { label: 'Export backup', run: exportBackup },
         { label: 'Import backup…', run: importBackup },
     ];
+    if (IS_PANEL)
+        items.push({ label: 'Help', run: () => browser.runtime.sendMessage({ type: 'help' }).then(doneInPanel) });
     if (state.trash.length) {
         items.push({ label: 'Empty Recycle bin…', danger: true, run: emptyBin });
     }
@@ -1463,8 +1709,9 @@ document.addEventListener('click', async event => {
         if (!group)
             return;
         switch (action) {
-            case 'focusWindow': return browser.windows.update(group.open.id, { focused: true });
-            case 'reopen': return reopen(group);
+            case 'focusWindow': return browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
+            case 'reopen': return reopen(group).then(doneInPanel);
+            case 'moveTabHere': return moveCurrentTab(group, event.shiftKey);
             case 'setup': return setUp(group);
             case 'menu': return openMenu(groupMenuItems(group), $action);
         }
@@ -1491,6 +1738,14 @@ document.addEventListener('click', async event => {
         return goTo(itemsByKey.get(key));
     }
 
+    if ($head && $target.closest('.gpick')) {
+        toggleGroupPick($head.dataset.group, event.shiftKey);
+        return;
+    }
+    if ($head && !$target.closest('input') && (event.ctrlKey || event.metaKey || (event.shiftKey && state.selectedGroups.size))) {
+        toggleGroupPick($head.dataset.group, event.shiftKey);
+        return;
+    }
     if ($head && !$target.closest('input')) {
         const key = $head.dataset.group;
         if (isWide()) {
@@ -1505,6 +1760,63 @@ document.addEventListener('click', async event => {
         render();
     }
 });
+
+/**
+ * Select or unselect a window. With Shift, select every window between the last one clicked and this one.
+ * @param {string} key
+ * @param {boolean} range
+ */
+function toggleGroupPick(key, range) {
+    if (range && state.lastClickedGroup) {
+        const keys = [...document.querySelectorAll('.ghead[data-group]:not(.title)')].map($h => $h.dataset.group);
+        const [a, b] = [keys.indexOf(state.lastClickedGroup), keys.indexOf(key)].sort((x, y) => x - y);
+        if (a !== -1)
+            keys.slice(a, b + 1).forEach(k => state.selectedGroups.add(k));
+    } else {
+        state.selectedGroups.has(key) ? state.selectedGroups.delete(key) : state.selectedGroups.add(key);
+    }
+    state.lastClickedGroup = key;
+    updateSelectionUI();
+}
+
+/**
+ * Keyboard on a window header: Enter goes to it (Shift+Enter in the panel: take this tab along), Space opens or closes its
+ * tab list (or selects it, with Ctrl), arrows move between windows.
+ * @param {KeyboardEvent} event
+ * @param {HTMLElement} $head
+ */
+function onHeadKey(event, $head) {
+    const group = groupsByKey.get($head.dataset.group);
+    if (!group)
+        return;
+    const heads = [...document.querySelectorAll('.ghead[tabindex="0"]')];
+    const i = heads.indexOf($head);
+    switch (event.key) {
+        case 'ArrowDown': heads[i + 1]?.focus(); break;
+        case 'ArrowUp': (heads[i - 1] ?? $search).focus(); break;
+        case 'Enter':
+            if (IS_PANEL && event.shiftKey && group.open && group.open.id !== state.currentWindowId)
+                moveCurrentTab(group, true);
+            else if (group.open)
+                browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
+            else if (group.importFolder)
+                setUp(group);
+            else
+                reopen(group).then(doneInPanel);
+            break;
+        case ' ':
+            if (event.ctrlKey || event.metaKey) toggleGroupPick(group.key, false);
+            else $head.click();
+            break;
+        case 'ContextMenu': {
+            const rect = $head.getBoundingClientRect();
+            openMenu(groupMenuItems(group), null, rect.left + 20, rect.bottom);
+            break;
+        }
+        default: return;
+    }
+    event.preventDefault();
+}
 
 document.addEventListener('contextmenu', event => {
     const $head = /** @type {HTMLElement} */ (event.target).closest('.ghead');
@@ -1523,12 +1835,22 @@ document.addEventListener('dblclick', event => {
 });
 
 document.addEventListener('keydown', event => {
+    const $head = /** @type {HTMLElement} */ (event.target).closest?.('.ghead[tabindex="0"]');
+    if ($head && event.target === $head)
+        return onHeadKey(event, $head);
+    if (event.target === $search && event.key === 'ArrowDown') {
+        /** @type {HTMLElement?} */ (document.querySelector('.ghead[tabindex="0"]'))?.focus();
+        event.preventDefault();
+        return;
+    }
     if (event.target instanceof HTMLInputElement && event.target !== $search)
         return;
     if (event.key === 'Delete' && state.selected.size && event.target !== $search)
         closeItems(selectedItems());
     else if (event.key === 'Escape') {
-        if (state.selected.size) {
+        if (state.selectedGroups.size) {
+            clearGroupSelection();
+        } else if (state.selected.size) {
             state.selected.clear();
             updateSelectionUI();
         } else if ($search.value) {
@@ -1539,6 +1861,13 @@ document.addEventListener('keydown', event => {
     }
 });
 
+$search.addEventListener('keydown', event => {
+    if (event.key !== 'Enter')
+        return;
+    const $first = /** @type {HTMLElement?} */ (document.querySelector('.ghead[tabindex="0"]'));
+    if ($first)
+        onHeadKey(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: event.shiftKey }), $first);
+});
 $search.addEventListener('input', () => {
     state.query = $search.value.trim();
     render();
@@ -1548,22 +1877,22 @@ $('moveSelected').addEventListener('click', () => newWindow({ withSelected: true
 $('clearSelected').addEventListener('click', () => { state.selected.clear(); updateSelectionUI(); });
 $('newWindow').addEventListener('click', () => newWindow());
 $('newPrivate').addEventListener('click', () => newWindow({ incognito: true }));
-$('settings').addEventListener('click', () => browser.runtime.openOptionsPage());
+$('settings').addEventListener('click', () => browser.runtime.openOptionsPage().then(doneInPanel));
 $('tools').addEventListener('click', event => openMenu(toolsMenuItems(), /** @type {HTMLElement} */ (event.currentTarget)));
-$('help').addEventListener('click', () => browser.runtime.sendMessage({ type: 'help' }));
+$('help').addEventListener('click', () => browser.runtime.sendMessage({ type: 'help' }).then(doneInPanel));
 $sort.addEventListener('change', () => {
     state.sort = /** @type {SortMode} */ ($sort.value);
     saveSort();
     render();
 });
-$('openPage').addEventListener('click', () => browser.runtime.sendMessage({ type: 'openManager' }));
+$('openPage').addEventListener('click', () => browser.runtime.sendMessage({ type: 'openManager' }).then(doneInPanel));
 browser.runtime.onMessage.addListener(message => {
     if (message?.type === 'managerFocusSearch' && !IS_PAGE) {
         $search.focus();
         $search.select();
     }
 });
-$('openSidebar').addEventListener('click', () => browser.sidebarAction.open().catch(() => {}));
+$('openSidebar').addEventListener('click', () => browser.sidebarAction.open().then(doneInPanel, () => {}));
 
 /** @returns {Item[]} */
 const selectedItems = () => [...state.selected].map(key => itemsByKey.get(key)).filter(Boolean);
@@ -2021,6 +2350,11 @@ function saveExpanded() {
 state.allowPrivate = await browser.extension.isAllowedIncognitoAccess().catch(() => false);
 $('newPrivate').hidden = !state.allowPrivate;
 await load();
-if (!state.expanded.size)
+if (!state.expanded.size && !IS_PANEL)
     state.expanded.add(`w:${state.currentWindowId}`); // First run: show this window's tabs
 render();
+if (IS_PANEL) {
+    state.expanded.delete(`w:${state.currentWindowId}`); // The strip on top covers this window; its tabs open with a click
+    render();
+    $search.focus();
+}

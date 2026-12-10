@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- Visual test of manager/manager.html with a fake `browser` API. Serve the repo over http and open
      /tests/manager.harness.html (sidebar look), /tests/manager.harness.html#page (full page),
-     or /tests/manager.harness.html?panel (toolbar panel, popup/panel.html). Not shipped. -->
+     or /tests/manager.harness.html?panel (toolbar panel: the same page, compact). Not shipped. -->
 <html>
   <head>
     <meta charset="utf-8">
@@ -185,20 +185,20 @@
     <link rel="stylesheet" href="../base.css">
     <script>
       const IS_PANEL = location.search.includes('panel');
-      if (IS_PANEL) { document.querySelector('base').href = '../popup/'; Object.assign(window, { close: () => log('panel closed') }); }
-      document.write(`<link rel="stylesheet" href="${IS_PANEL ? 'panel.css' : 'manager.css'}">`);
+      if (IS_PANEL) Object.assign(window, { close: () => log('panel closed') });
+      document.write('<link rel="stylesheet" href="manager.css">');
       if (IS_PANEL) browser.windows.getCurrent = async () => ({ id: 1 });
     </script>
   </head>
   <body>
     <script type="module">
       // Use the real page's markup, then start the real script
-      const page = IS_PANEL ? 'panel' : 'manager';
-      const doc = new DOMParser().parseFromString(await (await fetch(`${page}.html`, { cache: 'no-store' })).text(), 'text/html');
+      const doc = new DOMParser().parseFromString(await (await fetch(IS_PANEL ? '../popup/panel.html' : 'manager.html', { cache: 'no-store' })).text(), 'text/html');
+      Object.assign(document.body.dataset, doc.body.dataset);
       doc.querySelectorAll('script').forEach($s => $s.remove());
       document.body.innerHTML = doc.body.innerHTML;
       await import('../theme.js');
-      await import(`./${page}.js?${Date.now()}`);
+      await import(`./manager.js?${Date.now()}`);
     </script>
   </body>
 </html>
