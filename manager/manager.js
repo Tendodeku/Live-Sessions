@@ -52,7 +52,7 @@ import { folderTitle, parseFolderTitle, snoozePresets, formatWhen, toLocalInput,
  * @property {BNode?} importFolder - A folder Live Sessions didn't make, waiting to be set up
  * @property {string?} importedFrom - Title of the folder it was found in, if not this device's folder or Live Sessions itself
  */
-/** @typedef {'open' | 'minimized' | 'imported' | 'closed' | 'stashed'} Category */
+/** @typedef {'open' | 'imported' | 'closed' | 'stashed'} Category */
 /** @typedef {Category | 'bin'} Section - A list in the sidebar (window categories, and the Recycle bin) */
 /** @typedef {'custom' | 'name' | 'recent' | 'tabs'} SortMode */
 
@@ -99,7 +99,7 @@ const state = {
     trashOpen: false,
     /** When this device's closed windows were closed (lsid → ms). @type {Object<string, number>} */ closedTimes: {},
     /** Closed windows unused this many days go to the Recycle bin (0 = never). */ expireDays: 14,
-    /** @type {Section[]} */ sectionOrder: ['open', 'minimized', 'imported', 'stashed', 'closed', 'bin'],
+    /** @type {Section[]} */ sectionOrder: ['open', 'imported', 'stashed', 'closed', 'bin'],
     /** Unnamed closed windows, kept on this device (not in bookmarks). @type {import('../background/history.js').LooseWindow[]} */ loose: [],
     /** The Recycle bin keeps windows this many days (0 = until emptied). */ binDays: 30,
     /** Stashed windows go to the Recycle bin after this many days (0 = never). */ stashDays: 0,
@@ -293,9 +293,11 @@ const bookmarkItems = (folder, section) => (folder.children ?? []).filter(node =
 });
 
 /** @param {Group} group @returns {Category} */
-const categoryOf = group => group.open ? (group.open.state === 'minimized' ? 'minimized' : 'open') : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
-const HEADINGS = { open: 'Open windows', minimized: 'Minimized windows', imported: 'Needs setup', stashed: 'Stashed windows', closed: 'Closed windows', bin: 'Recycle bin' };
-const DEFAULT_SECTION_ORDER = /** @type {Section[]} */ (['open', 'minimized', 'imported', 'stashed', 'closed', 'bin']);
+const categoryOf = group => group.open ? 'open' : group.importFolder ? 'imported' : group.stashed ? 'stashed' : 'closed';
+/** @param {Group} group @returns {boolean} */
+const isMinimized = group => group.open?.state === 'minimized';
+const HEADINGS = { open: 'Open windows', imported: 'Needs setup', stashed: 'Stashed windows', closed: 'Closed windows', bin: 'Recycle bin' };
+const DEFAULT_SECTION_ORDER = /** @type {Section[]} */ (['open', 'imported', 'stashed', 'closed', 'bin']);
 /** @returns {[Category, string][]} Window sections in the order the user chose (the Recycle bin is placed separately) */
 const categoryHeadings = () => /** @type {[Category, string][]} */ (state.sectionOrder.filter(c => c !== 'bin').map(category => [category, HEADINGS[category]]));
 /**
@@ -304,8 +306,6 @@ const categoryHeadings = () => /** @type {[Category, string][]} */ (state.sectio
  */
 function cleanSectionOrder(order) { // @returns Section[]
     const known = Array.isArray(order) ? order.filter((c, i) => c in HEADINGS && order.indexOf(c) === i) : [];
-    if (known.includes('open') && !known.includes('minimized'))
-        known.splice(known.indexOf('open') + 1, 0, 'minimized'); // Added in 1.7.4: goes right after Open windows
     return [...known, ...DEFAULT_SECTION_ORDER.filter(c => !known.includes(c))];
 }
 
@@ -324,7 +324,17 @@ const orderKey = group => group.loose ? `u:${group.loose.id}` : group.lsid ? `l:
 function sortedGroups(category) {
     const groups = state.groups.filter(group => categoryOf(group) === category);
     // Base order: open windows by age, closed ones by name
-    groups.sort(category === 'open' || category === 'minimized' ? (a, b) => a.open.id - b.open.id : (a, b) => a.name.localeCompare(b.name));
+    groups.sort(category === 'open' ? (a, b) => a.open.id - b.open.id : (a, b) => a.name.localeCompare(b.name));
+    const sorted = sortGroups(groups);
+    // Minimized windows go last among open windows, in the same order
+    return category === 'open' ? [...sorted.filter(g => !isMinimized(g)), ...sorted.filter(isMinimized)] : sorted;
+}
+
+/**
+ * @param {Group[]} groups
+ * @returns {Group[]}
+ */
+function sortGroups(groups) {
     switch (state.sort) {
         case 'name':
             return groups.sort((a, b) => (!a.name - !b.name) || displayName(a).localeCompare(displayName(b), undefined, { numeric: true }));
@@ -382,6 +392,17 @@ function h(tag, props = {}, ...children) {
     return el;
 }
 
+/**
+ * A small "Minimized" label above the first minimized window, inside Open windows.
+ * @param {HTMLElement} $box
+ * @param {Group} group
+ * @param {{ group: Group }[]} list
+ */
+function appendMinimizedLabel($box, group, list) {
+    if (isMinimized(group) && list.find(entry => isMinimized(entry.group))?.group === group)
+        $box.append(h('div', { class: 'subHeading', text: 'Minimized' }));
+}
+
 function render() {
     document.body.classList.toggle('wide', isWide());
     if (IS_PANEL) renderHere();
@@ -407,8 +428,10 @@ function render() {
             const $box = listBox(category, listHeading(category, heading));
             if (!list.length)
                 $box.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
-            for (const { group } of list)
+            for (const { group } of list) {
+                appendMinimizedLabel($box, group, list);
                 $box.append(groupHeader(group, { nav: true }));
+            }
             $nav.append($box);
         }
         const shown = query ? visible : visible.filter(({ group }) => group.key === state.activeGroupKey);
@@ -429,6 +452,7 @@ function render() {
             if (!list.length)
                 $box.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group, filter } of list) {
+                appendMinimizedLabel($box, group, list);
                 const expanded = query ? true : state.expanded.has(group.key);
                 $box.append(groupHeader(group, { expanded }));
                 if (expanded)

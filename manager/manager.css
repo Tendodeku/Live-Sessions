@@ -692,3 +692,6 @@ body.compact .hereStatus { margin-bottom: 4px; }
 .shead.toggle::before { content: '▸ '; }
 .shead.toggle.open::before { content: '▾ '; }
 .shead.toggle:hover { color: var(--text-color); background: none; }
+
+/* "Minimized" label inside Open windows */
+.subHeading { font-size: 11px; color: var(--soft-text); margin: 6px 0 2px 22px; }

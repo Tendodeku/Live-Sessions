@@ -128,7 +128,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - 1.7.4 (user requests via side chat):
   - Containers: saved tabs carry their container name and reopen in it. Two paths lost it and now keep it: opening single tabs from a closed unnamed window (now `mirrorOpenLinks`, through the same restore code), and dragging tabs into a saved window (now saved by the background with their annotations).
   - Tabs dragged from Firefox's tab bar can be dropped on any window in the list, stashed ones included: the dragged tab is found among selected tabs by address, then moves or is saved and closed. The list scrolls when dragging near its edges.
-  - "Minimized windows" is its own list after Open windows, with a teal dot (filled when named, ring when not). Green stays for windows on screen; grey stays for unnamed.
+  - Minimized windows have a teal dot (filled when named, ring when not); green stays for windows on screen, grey for unnamed. 1.7.5: they sit at the bottom of Open windows under a small "Minimized" label (a separate list looked like another section; user feedback).
   - Not doing whole-browser or periodic snapshots: the user only wanted live saving from Tab Session Manager.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
