@@ -571,13 +571,19 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (nav && group.key === state.activeGroupKey) classes.push('active');
 
     const actions = h('span', { class: 'gactions' });
-    if (IS_PANEL && !nav && !title && !isCurrent && (group.open ? group.open.incognito === currentIsPrivate() : group.ownFolder && !currentIsPrivate()))
-        actions.append(h('button', { type: 'button', class: 'quick', dataset: { action: 'moveTabHere' }, title: group.open ? 'Move this tab to that window (Shift: and go there)' : 'Save this tab into that window and close it here', text: group.open ? 'Move tab here' : 'Save tab here' }));
+    if (!nav && !title && !isCurrent && !group.loose && (group.open ? group.open.incognito === currentIsPrivate() : group.ownFolder && !currentIsPrivate())) {
+        actions.append(group.open
+            ? iconButton('moveTabHere', 'move', 'Move this tab to this window (you stay here)', 'quick')
+            : iconButton('moveTabHere', 'move', 'Save this tab into this window (it closes here)', 'quick'));
+        actions.append(group.open
+            ? iconButton('moveTabAndGo', 'moveGo', 'Move this tab to this window and go there with it', 'quick')
+            : iconButton('moveTabAndGo', 'moveGo', 'Save this tab into this window and open the window', 'quick'));
+    }
     if (!nav) {
         if (group.open && !isCurrent)
-            actions.append(h('button', { type: 'button', dataset: { action: 'focusWindow' }, title: 'Switch to this window', text: 'Go' }));
+            actions.append(iconButton('focusWindow', 'go', 'Switch to this window'));
         if (!group.open && (group.ownFolder || group.others.length || group.loose))
-            actions.append(h('button', { type: 'button', dataset: { action: 'reopen' }, title: 'Reopen this window', text: 'Open' }));
+            actions.append(iconButton('reopen', 'open', group.stashed ? 'Open this stashed window' : 'Reopen this window'));
         if (group.importFolder)
             actions.append(h('button', { type: 'button', class: 'setup', dataset: { action: 'setup' }, title: 'Name this folder and turn it into a saved window', text: 'Set up' }));
     }
@@ -611,6 +617,37 @@ function groupHeader(group, { nav, title, expanded } = {}) {
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
     );
+}
+
+/** Line icons (16×16, drawn with the text colour) for the window buttons. */
+const ICONS = {
+    go: ['M9 2.5h4.5V7', 'M13.5 2.5 8 8', 'M11.5 9.5v4h-9v-9h4'],
+    open: ['M2.5 3.5h11v10h-11z', 'M2.5 6h11', 'M8 12V8.5', 'M6.2 10.2 8 8.4l1.8 1.8'],
+    move: ['M1.5 5.5h5v6h-5z', 'M8.5 8.5h6', 'M12.5 6.5l2 2-2 2'],
+    moveGo: ['M1.5 5.5h4v6h-4z', 'M7 8.5h3.5', 'M8.8 6.5l2 2-2 2', 'M12.3 6.5l2 2-2 2'],
+};
+
+/**
+ * A small icon button; its tooltip (shown when you hover it) says what it does.
+ * @param {string} action
+ * @param {keyof typeof ICONS} icon
+ * @param {string} label
+ * @param {string} [cls]
+ * @returns {HTMLButtonElement}
+ */
+function iconButton(action, icon, label, cls = '') {
+    const NS = 'http://www.w3.org/2000/svg';
+    const $svg = document.createElementNS(NS, 'svg');
+    $svg.setAttribute('viewBox', '0 0 16 16');
+    $svg.setAttribute('aria-hidden', 'true');
+    for (const d of ICONS[icon]) {
+        const $path = document.createElementNS(NS, 'path');
+        $path.setAttribute('d', d);
+        $svg.append($path);
+    }
+    const $b = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: `iconBtn ${cls}`.trim(), dataset: { action }, title: label, 'aria-label': label }));
+    $b.append($svg);
+    return $b;
 }
 
 /**
@@ -1013,8 +1050,11 @@ async function moveCurrentTab(group, go) {
         await browser.runtime.sendMessage({ type: 'action', action: go ? 'bring' : 'send', windowId: group.open.id });
     } else if (group.ownFolder) {
         const tabs = await browser.tabs.query({ windowId: state.currentWindowId, highlighted: true });
-        await browser.runtime.sendMessage({ type: 'panelSaveToFolder', folderId: group.ownFolder.id, tabIds: tabs.map(tab => tab.id) })
-            .then(n => showStatus(`Saved ${n ?? tabs.length} tab(s) into "${displayName(group)}"`), e => showStatus(e.message));
+        const saved = await browser.runtime.sendMessage({ type: 'panelSaveToFolder', folderId: group.ownFolder.id, tabIds: tabs.map(tab => tab.id) })
+            .then(n => { showStatus(`Saved ${n ?? tabs.length} tab(s) into "${displayName(group)}"`); return true; }, e => { showStatus(e.message); return false; });
+        if (saved && go)
+            await browser.runtime.sendMessage({ type: 'mirrorReopen', folderIds: [group.ownFolder.id] });
+        scheduleRefresh();
     }
     if (go || group.open) doneInPanel();
 }
@@ -1719,6 +1759,7 @@ document.addEventListener('click', async event => {
             case 'focusWindow': return browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
             case 'reopen': return reopen(group).then(doneInPanel);
             case 'moveTabHere': return moveCurrentTab(group, event.shiftKey);
+            case 'moveTabAndGo': return moveCurrentTab(group, true);
             case 'setup': return setUp(group);
             case 'menu': return openMenu(groupMenuItems(group), $action);
         }

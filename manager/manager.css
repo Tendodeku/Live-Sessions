@@ -631,3 +631,19 @@ body.look-quiet .tag.back { background: var(--surface-2); color: var(--text-colo
 body.panel #search { flex-basis: 90px; }
 body.panel #sort { max-width: 92px; }
 body.panel #top button { padding: 2px 6px; }
+
+/* Icon buttons on windows (hover one for what it does) */
+.iconBtn, .gactions .iconBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 22px;
+    padding: 0;
+}
+.iconBtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.gactions { gap: 3px; }
+body.look-accent .iconBtn[data-action=focusWindow], body.look-accent .iconBtn[data-action=reopen] { color: var(--accent); }
+/* Sidebar and full page: the tab-moving buttons show when you point at a window. The panel always shows them. */
+body:not(.panel) .gactions .quick { display: none; }
+body:not(.panel) .ghead:hover .quick, body:not(.panel) .ghead:focus-within .quick { display: inline-flex; }

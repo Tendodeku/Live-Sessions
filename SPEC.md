@@ -119,6 +119,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
 - Settings: `look` ('accent' default, 'quiet', 'panels'), `dark_bg` ('deep' #070707 default, 'black' #000, 'soft' #101010), `accent` (colour, #e5484d default). `theme.js` applies them as body classes and CSS variables on every page and follows changes live.
 - Right-click → Live Sessions → **Move tab and go to** (user request): moves the tab(s) and switches to that window; a closed saved window gets the tab saved into it, then reopens.
 - 1.6.1: `dark_bg` is a colour (#070707 default; old names are converted). Settings shows favourite swatches plus a colour picker for both the dark background and the accent. All extension pages' dark mode (settings, help) follows the chosen background instead of Winger's blue-grey.
+- 1.6.2: window buttons are line icons with tooltips (switch, reopen, move tab here, move tab and go). Move buttons are always shown in the panel and on hover in the sidebar and full page; on closed windows they save the tab into it (and reopen it, for the "and go" one).
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
