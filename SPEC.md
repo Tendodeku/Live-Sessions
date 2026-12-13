@@ -132,6 +132,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - Not doing whole-browser or periodic snapshots: the user only wanted live saving from Tab Session Manager.
 - 1.7.6: after a reinstall Live Sessions' storage is empty, so it made a new computer folder with a made-up name ("Windows (c4a7)") and showed the old one as another computer (seen in the user's Waterfox profile). Now, on start-up it looks for this computer's old folder: one holding a window whose lsid (kept by Firefox with the window) belongs to a window open here, or, while the name is made up, one holding most of the named windows open here. It takes that folder back with its name; anything saved meanwhile moves in, and where both have a window the old folder's copy goes to the Recycle bin. The ⋯ menu item does the same.
 - 1.7.7: fix: a tab dragged within the list opened twice. List drags also carry `text/uri-list`, so the tab-bar drop handler (1.7.4) handled them again after the list's own handler. It now ignores drags carrying a Live Sessions drag type or already handled.
+- 1.7.8: moving tabs from the list between private and normal windows (Firefox won't move them) now opens copies in the target window and closes the originals, instead of showing an error.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

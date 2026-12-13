@@ -2304,12 +2304,15 @@ async function moveItems(items, section, index) {
         if (tabs.length) {
             try {
                 await browser.tabs.move(tabs.map(t => t.id), { windowId: target.windowId, index });
+                if (index >= 0)
+                    index += tabs.length;
             } catch (e) {
-                showStatus('Tabs can’t move between private and normal windows.');
-                return;
+                // Firefox won't move tabs between private and normal windows: open copies there, then close the originals
+                for (const tab of tabs) {
+                    await browser.tabs.create({ windowId: target.windowId, url: tab.url, index: index >= 0 ? index++ : undefined, active: false }).catch(() => {});
+                }
+                await browser.tabs.remove(tabs.map(t => t.id)).catch(() => {});
             }
-            if (index >= 0)
-                index += tabs.length;
         }
         const links = items.filter(item => item.kind === 'link');
         if (links.length) {
