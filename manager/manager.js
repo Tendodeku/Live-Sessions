@@ -635,8 +635,8 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (state.selectedGroups.has(group.key)) classes.push('picked');
     const $pick = title ? null : h('input', { type: 'checkbox', class: 'gpick', checked: state.selectedGroups.has(group.key), 'aria-label': `Select ${displayName(group)}`, tabindex: '-1' });
     return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null, tabindex: title ? null : '0', role: title ? null : 'button', 'aria-expanded': nav || title ? null : String(!!expanded) },
-        $pick,
         h('span', { class: 'caret', text: '▸' }),
+        $pick,
         h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
         h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯ or with F2' : `${IS_PANEL ? 'Click' : 'Double-click'} to switch to this window. Rename it from ⋯ or with F2`) : canRename(group) ? (group.meta.unnamed ? `Kept because it was closed. ${IS_PANEL ? 'Click' : 'Double-click'} to reopen it; name it from ⋯ or with F2` : `${IS_PANEL ? 'Click' : 'Double-click'} to reopen it. Rename it from ⋯ or with F2`) : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,

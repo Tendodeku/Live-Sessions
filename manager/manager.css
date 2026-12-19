@@ -590,9 +590,9 @@ body.wide #nav .ghead.active { background: var(--surface-2); }
 .dot.imported { background: var(--import-color); }
 
 /* Selecting windows */
-.gpick { flex: none; width: 13px; height: 13px; margin: 0; accent-color: var(--accent); display: none; }
+.gpick { flex: none; width: 13px; height: 13px; margin: 0 -3px; accent-color: var(--accent); display: none; }
 .ghead:hover .gpick, body.picking .gpick { display: block; }
-.ghead:hover .gpick + .caret, body.picking .gpick + .caret { display: none; }
+.ghead:hover .gpick + .dot, body.picking .gpick + .dot { display: none; } /* The tick box takes the status dot's place, so the ▸ arrow stays reachable */
 .ghead.picked, .ghead.picked:hover { background: var(--tint); }
 #windowBar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 6px; border-radius: var(--radius); background: var(--tint); }
 #windowBar .barCount { font-weight: 600; margin-right: auto; }
