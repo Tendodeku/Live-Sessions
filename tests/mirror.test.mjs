@@ -573,7 +573,7 @@ await test('right-click menu lists windows and saved windows, and moves a tab in
         update: async (id, props) => { Object.assign(items.get(id) ?? {}, props); },
         refresh: () => {},
     };
-    browser.sidebarAction = { open: async () => {} };
+    browser.sidebarAction = { open: async () => {}, toggle: async () => {}, isOpen: async () => false };
     const LsMenu = await import('../background/ls.menu.js');
     LsMenu.init();
     assert.ok(items.has('ls') && items.has('ls-move') && items.has('ls-stash'));

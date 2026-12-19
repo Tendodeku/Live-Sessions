@@ -69,11 +69,12 @@ export async function handleShow(info, tab) {
     if (!info.menuIds?.includes(PARENT))
         return false;
     const thisShowing = ++showingId;
-    const [targets, others, saved, windowName] = await Promise.all([
+    const [targets, others, saved, windowName, sidebarOpen] = await Promise.all([
         tab ? targetTabs(tab) : [],
         otherWindows(tab),
         savedWindows(),
         tab ? Name.load(tab.windowId) : '',
+        tab ? browser.sidebarAction.isOpen({ windowId: tab.windowId }).catch(() => false) : false,
     ]);
     if (thisShowing !== showingId)
         return true; // Menu was closed or reopened meanwhile
@@ -87,6 +88,7 @@ export async function handleShow(info, tab) {
     browser.menus.update('ls-move', { title: count > 1 ? `&Move ${count} tabs to` : '&Move tab to' });
     browser.menus.update('ls-bring', { title: count > 1 ? `Move ${count} tabs and &go to` : 'Move tab and &go to' });
     browser.menus.update('ls-name', { title: windowName ? `&Rename "${windowName}"…` : '&Name this window…' });
+    browser.menus.update('ls-sidebar', { title: sidebarOpen ? 'Close side&bar' : 'Open side&bar' });
     browser.menus.update('ls-stash', { enabled: !incognito });
     browser.menus.update('ls-snooze', { enabled: !incognito });
 
@@ -212,7 +214,7 @@ export async function handleClick(info, tab) {
 
     switch (base) {
         case 'ls-sidebar':
-            browser.sidebarAction.open().catch(() => {});
+            browser.sidebarAction.toggle().catch(() => {}); // Must be called straight from the click
             return true;
         case 'ls-page':
             Action.openManager();
