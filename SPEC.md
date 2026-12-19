@@ -57,7 +57,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - Clicking a saved (closed-window) tab opens just that tab in the current window; the window's **Open** button reopens the whole window, which reconnects to its folder. **Open all devices** merges tabs from every device's copy (duplicate URLs skipped).
   - Ctrl/Cmd-click and Shift-click select several rows; Delete key or Close selected closes them. Other devices' saved tabs can't be closed, deleted or moved out (only copied).
   - Dragging: into an open window = move tabs / open saved tabs there (this device's saved copies are removed); into a closed window = save tabs there and close them. Private <-> normal moves are refused with a message.
-  - Double-click a window name to rename it (open windows and this device's closed ones). Removing a name asks first because it deletes the saved folder (D2). Deleting a closed window asks first.
+  - Rename a window from ⋯ or F2 (open windows and this device's closed ones). (Double-click used to rename; since 1.7.9 it switches/reopens.) Removing a name asks first because it deletes the saved folder (D2). Deleting a closed window asks first.
   - Saved tabs have no favicon (Firefox doesn't expose bookmark icons to extensions); a letter badge is shown instead.
   - Visual check: `tests/manager.harness.html` renders the manager with a fake browser API (serve the repo over http).
 
@@ -179,3 +179,6 @@ Finish and let me test each phase before starting the next.
 - Ask before changing anything that may be intentional.
 - No unrequested features; list ideas under "Suggestions".
 - I'm planning to use GitHub for history: small commits, and ask before pushing.
+- 1.7.9 (user requests):
+  - Right-click menu: Open sidebar (and the other items that open it) did nothing because the click handler awaited the lazily loaded stash menu first, and `sidebarAction.open()` needs the click's user-action context. Our own `ls*` items are now dispatched before anything is awaited.
+  - Window clicks (sidebar and full page): the ▸ arrow shows or hides tabs; a click selects (highlights) the window; double-click or Enter switches to an open window or reopens a closed or stashed one. In the toolbar panel a single click does that. Rename moved to ⋯ and F2 (renames the focused or selected window; the handler cancels the key so it doesn't also toggle the sidebar). Double-click is still detected from two clicks within 450 ms.

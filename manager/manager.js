@@ -86,6 +86,7 @@ const state = {
     /** Selected windows (group keys), for acting on several at once. @type {Set<string>} */ selectedGroups: new Set(),
     /** Other computers' tab lists the user unfolded (group key + label). @type {Set<string>} */ openOthers: new Set(),
     /** @type {string?} */ lastClickedGroup: null,
+    /** @type {string?} */ chosenKey: null, // The window a click selected (highlighted; F2 renames it)
     /** @type {string?} */ lastClickedKey: null,
     /** @type {Set<string>} */ expanded: new Set(readExpanded()),
     /** @type {string?} */ activeGroupKey: null,
@@ -637,7 +638,7 @@ function groupHeader(group, { nav, title, expanded } = {}) {
         $pick,
         h('span', { class: 'caret', text: '▸' }),
         h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
-        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯' : 'Double-click to switch to this window. Rename it from ⋯') : canRename(group) ? (group.meta.unnamed ? 'Kept because it was closed. Double-click to name it and keep it' : 'Double-click to rename') : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
+        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯ or with F2' : `${IS_PANEL ? 'Click' : 'Double-click'} to switch to this window. Rename it from ⋯ or with F2`) : canRename(group) ? (group.meta.unnamed ? `Kept because it was closed. ${IS_PANEL ? 'Click' : 'Double-click'} to reopen it; name it from ⋯ or with F2` : `${IS_PANEL ? 'Click' : 'Double-click'} to reopen it. Rename it from ⋯ or with F2`) : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
         ...tags.map(tag => h('span', { class: 'tag', text: tag, title: /^goes /.test(tag) ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null })),
@@ -975,6 +976,7 @@ function updateSelectionUI() {
     for (const $head of document.querySelectorAll('.ghead[data-group]')) {
         const picked = state.selectedGroups.has($head.dataset.group);
         $head.classList.toggle('picked', picked);
+        $head.classList.toggle('chosen', !IS_PANEL && $head.dataset.group === state.chosenKey);
         const $box = /** @type {HTMLInputElement?} */ ($head.querySelector('.gpick'));
         if ($box) $box.checked = picked;
     }
@@ -1886,29 +1888,35 @@ document.addEventListener('click', async event => {
     }
     if ($head && !$target.closest('input')) {
         const key = $head.dataset.group;
-        // Second click on the same window soon after: a double-click. (Firefox loses the real dblclick event
-        // because the first click redraws the list.)
+        const group = groupsByKey.get(key);
+        if ($target.closest('.caret') && !isWide()) { // ▸ shows or hides the tabs
+            state.expanded.has(key) ? state.expanded.delete(key) : state.expanded.add(key);
+            saveExpanded();
+            render();
+            return;
+        }
+        if (IS_PANEL) { // In the panel a click switches
+            if (group && !group.importFolder)
+                activateGroup(group);
+            return;
+        }
+        // Second click on the same window soon after: a double-click, which switches (or reopens). (Firefox loses
+        // the real dblclick event when a click redraws the list.)
         const now = Date.now();
         const double = lastHeadClick.key === key && now - lastHeadClick.time < DOUBLE_CLICK_MS;
         lastHeadClick = double ? { key: '', time: 0 } : { key, time: now };
         if (double) {
-            if (!isWide() && lastHeadClick.toggled !== false) { // Undo the first click's open/close
-                state.expanded.has(key) ? state.expanded.delete(key) : state.expanded.add(key);
-                saveExpanded();
-                render();
-            }
-            return onHeadDoubleClick(key, $target);
-        }
-        if (isWide()) {
-            if ($head.closest('#nav')) {
-                state.activeGroupKey = key;
-                render();
-            }
+            if (group && !group.importFolder)
+                activateGroup(group);
             return;
         }
-        state.expanded.has(key) ? state.expanded.delete(key) : state.expanded.add(key);
-        saveExpanded();
-        render();
+        state.chosenKey = key; // A click selects the window
+        if (isWide() && $head.closest('#nav')) {
+            state.activeGroupKey = key;
+            render();
+            return;
+        }
+        updateSelectionUI();
     }
 });
 
@@ -1979,31 +1987,29 @@ document.addEventListener('contextmenu', event => {
 });
 
 const DOUBLE_CLICK_MS = 450;
-/** @type {{ key: string, time: number, toggled?: boolean }} */ let lastHeadClick = { key: '', time: 0 };
+/** @type {{ key: string, time: number }} */ let lastHeadClick = { key: '', time: 0 };
 
 /**
- * Double-click an open window: switch to it. Double-click the name of a closed or stashed window: rename it.
- * @param {string} key
- * @param {HTMLElement} $target
+ * Switch to an open window, or reopen a closed or stashed one. (Click in the panel, double-click elsewhere.)
+ * @param {Group} group
+ * @returns {Promise<any>}
  */
-function onHeadDoubleClick(key, $target) {
-    const group = groupsByKey.get(key);
-    if (!group)
-        return;
-    if (group.open) {
-        if (group.open.id !== state.currentWindowId)
-            browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
-        return;
-    }
-    if ($target.closest('.gname')) {
-        const $name = document.querySelector(`.ghead[data-group="${CSS.escape(key)}"] .gname`);
-        if ($name)
-            startRename(group, /** @type {HTMLElement} */ ($name));
-    }
+function activateGroup(group) {
+    if (group.open)
+        return browser.windows.update(group.open.id, { focused: true }).then(doneInPanel);
+    return reopen(group).then(doneInPanel);
 }
 
 document.addEventListener('keydown', event => {
     const $head = /** @type {HTMLElement} */ (event.target).closest?.('.ghead[tabindex="0"]');
+    if (event.key === 'F2' && !(event.target instanceof HTMLInputElement)) { // Rename the focused or selected window
+        const key = $head?.dataset.group ?? state.chosenKey;
+        if (key && groupsByKey.has(key) && canRename(groupsByKey.get(key))) {
+            event.preventDefault(); // F2 is also the sidebar's shortcut
+            startRenameByKey(key);
+            return;
+        }
+    }
     if ($head && event.target === $head)
         return onHeadKey(event, $head);
     if (event.target === $search && event.key === 'ArrowDown') {

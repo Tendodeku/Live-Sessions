@@ -145,6 +145,8 @@ body.wide #pane { padding: 10px 16px; }
 }
 .ghead:hover { background: var(--popup-hover-row-color); }
 .ghead.active { background: var(--popup-row-color); }
+.ghead.chosen, .ghead.chosen:hover { background: var(--popup-row-color); }
+.caret { cursor: pointer; }
 .ghead.current .gname { font-weight: 700; }
 .ghead.closed .gname,
 .ghead.stashed .gname { color: var(--muted-text-color); }

@@ -136,6 +136,10 @@ function onMenuHidden() {
  * @param {Tab} tab
  */
 async function onMenuClicked(info, tab) {
+    // Our own items first, with nothing awaited before them: sidebarAction.open() only works while the click's
+    // user-action context is still alive, and awaiting the lazily loaded stash menu would lose it.
+    if (`${info.menuItemId}`.startsWith('ls'))
+        return LsMenu.handleClick(info, tab);
     await Stash.Menu?.handleClick(info) || LsMenu.handleClick(info, tab);
 }
 
