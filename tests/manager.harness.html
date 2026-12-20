@@ -18,10 +18,11 @@
         { id: 3, incognito: false, type: 'normal', name: '', lsid: null, tabs: [] },
         { id: 4, incognito: true, type: 'normal', name: 'Gifts', lsid: null, tabs: [] },
       ];
-      W[0].tabs = [tab(1, 'https://mail.example.com/', 'Inbox (3) – Mail', { pinned: true }), tab(1, 'https://canvas.example.edu/courses/12', 'Calculus II – Canvas', { active: true }), tab(1, 'https://docs.example.com/d/essay', 'Essay draft – Docs'), tab(1, 'https://en.wikipedia.org/wiki/Integral', 'Integral – Wikipedia', { discarded: true })];
+      W[0].tabs = [tab(1, 'https://mail.example.com/', 'Inbox (3) – Mail', { pinned: true }), tab(1, 'https://canvas.example.edu/courses/12', 'Calculus II – Canvas', { active: true }), tab(1, 'https://docs.example.com/d/essay', 'Essay draft – Docs', { cookieStoreId: 'firefox-container-1' }), tab(1, 'https://music.example.com/', 'Study playlist – Music', { audible: true, mutedInfo: { muted: false } }), tab(1, 'https://en.wikipedia.org/wiki/Integral', 'Integral – Wikipedia', { discarded: true })];
       W[1].tabs = [tab(2, 'https://github.com/Tendodeku/winger', 'Tendodeku/winger – GitHub', { active: true }), tab(2, 'https://calendar.example.com/', 'Calendar')];
       W[2].tabs = [tab(3, 'https://news.example.com/', 'Morning news', { active: true }), tab(3, 'https://weather.example.com/', 'Weather')];
       W[3].tabs = [tab(4, 'https://shop.example.com/', 'Gift ideas', { active: true })];
+      const closedTabs = [];
       const fixIdx = () => W.forEach(w => w.tabs.forEach((t, i) => { t.index = i; t.windowId = w.id; }));
       fixIdx();
 
@@ -34,7 +35,7 @@
       const laptop = mk(root.id, 'Laptop');
       const sch = mk(dev.id, 'School {"lsid":"school0001"}'); W[0].tabs.forEach(t => mk(sch.id, t.title, t.url));
       const trip = mk(dev.id, 'Trip to Lisbon {"lsid":"trip000001"}');
-      mk(trip.id, 'Flights {"pinned":true}', 'https://flights.example.com/lis'); mk(trip.id, 'Hotel booking', 'https://hotel.example.com/'); mk(trip.id, 'Things to do – Lisbon', 'https://travel.example.com/lisbon');
+      mk(trip.id, 'Flights {"pinned":true}', 'https://flights.example.com/lis'); mk(trip.id, 'Hotel booking {"container":"Work"}', 'https://hotel.example.com/'); mk(trip.id, 'Things to do – Lisbon', 'https://travel.example.com/lisbon');
       const lsch = mk(laptop.id, 'School {"lsid":"school9999"}'); mk(lsch.id, 'Lecture notes – week 6', 'https://notes.example.edu/w6'); mk(lsch.id, 'Calculus II – Canvas', 'https://canvas.example.edu/courses/12');
       const game = mk(laptop.id, 'Gaming {"lsid":"game000001"}'); mk(game.id, 'Patch notes', 'https://game.example.com/patch'); mk(game.id, 'Build guide', 'https://wiki.example.com/build');
       const old = mk(dev.id, `Old project ${JSON.stringify({ lsid: 'old0000001', stashed: true, until: Date.now() + 3 * 86400e3, note: 'pick up after exams' })}`);
@@ -63,13 +64,17 @@
           remove: async id => { W.splice(W.findIndex(w => w.id === id), 1); changed(); },
           onCreated: ev(), onRemoved: ev(), onFocusChanged: ev(),
         },
-        sessions: { getWindowValue: async (id, k) => { const w = W.find(w => w.id === id); return k === 'givenName' ? w.name : w.lsid; }, setWindowValue: async (id, k, v) => { const w = W.find(w => w.id === id); if (k === 'givenName') w.name = v; changed(); } },
+        contextualIdentities: { query: async () => [{ cookieStoreId: 'firefox-container-1', name: 'Work', color: 'orange', colorCode: '#ff9f00' }] },
+        sessions: {
+          getRecentlyClosed: async () => closedTabs.slice().reverse().map(t => ({ tab: t, lastModified: Date.now() })),
+          restore: async sessionId => { const i = closedTabs.findIndex(t => t.sessionId === sessionId); const [t] = closedTabs.splice(i, 1); const w = W.find(w => w.id === t.windowId) ?? W[0]; w.tabs.splice(Math.min(t.index, w.tabs.length), 0, t); fixIdx(); changed(); },
+          getWindowValue: async (id, k) => { const w = W.find(w => w.id === id); return k === 'givenName' ? w.name : w.lsid; }, setWindowValue: async (id, k, v) => { const w = W.find(w => w.id === id); if (k === 'givenName') w.name = v; changed(); } },
         tabs: {
           ...tabsEv,
           create: async ({ windowId }) => { W.find(w => w.id === windowId).tabs.push(tab(windowId, 'about:newtab', 'New Tab')); fixIdx(); changed(); },
-          update: async (id, info) => { const [w] = findTab(id); if (info.active) w.tabs.forEach(t => t.active = t.id === id); changed(); },
+          update: async (id, info) => { const [w, i] = findTab(id); if (info.active) w.tabs.forEach(t => t.active = t.id === id); if ('muted' in info) w.tabs[i].mutedInfo = { muted: info.muted }; changed(); },
           query: async ({ windowId, highlighted }) => W.filter(w => windowId == null || w.id === windowId).flatMap(w => w.tabs).filter(t => !highlighted || t.active).map(t => ({ ...t })),
-          remove: async ids => { for (const id of [].concat(ids)) { const [w, i] = findTab(id); w?.tabs.splice(i, 1); } fixIdx(); changed(); },
+          remove: async ids => { for (const id of [].concat(ids)) { const [w, i] = findTab(id); if (w) closedTabs.push({ ...w.tabs.splice(i, 1)[0], sessionId: `s${nextId++}` }); } fixIdx(); changed(); },
           move: async (ids, { windowId, index }) => {
             const target = W.find(w => w.id === windowId);
             if (W.find(w => w.tabs.some(t => ids.includes(t.id))).incognito !== target.incognito) throw new Error('private');

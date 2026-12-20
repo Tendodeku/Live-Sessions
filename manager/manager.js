@@ -27,6 +27,11 @@ import { folderTitle, parseFolderTitle, snoozePresets, formatWhen, toLocalInput,
  * @property {boolean} [pinned]
  * @property {boolean} [active]
  * @property {boolean} [discarded]
+ * @property {boolean} [audible] - Playing sound (open tabs)
+ * @property {boolean} [muted]
+ * @property {string} [cookieStoreId] - Container of an open tab
+ * @property {string} [container] - Container name kept with a saved tab
+ * @property {string} [rawUrl] - The tab's own address (before undoing Winger's placeholder page)
  * @property {Section} section
  */
 /**
@@ -104,6 +109,7 @@ const state = {
     /** Unnamed closed windows, kept on this device (not in bookmarks). @type {import('../background/history.js').LooseWindow[]} */ loose: [],
     /** The Recycle bin keeps windows this many days (0 = until emptied). */ binDays: 30,
     /** Stashed windows go to the Recycle bin after this many days (0 = never). */ stashDays: 0,
+    /** Firefox containers by cookieStoreId and by `name:<name>`. @type {Map<string, { name: string, colorCode: string }>} */ containers: new Map(),
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
 /** @type {Map<string, Group>} */ let groupsByKey = new Map();
@@ -129,6 +135,8 @@ async function load() {
     state.binDays = closed?.binDays ?? 30;
     state.stashDays = closed?.stashDays ?? 0;
     state.sectionOrder = cleanSectionOrder(section_order);
+    const identities = await browser.contextualIdentities?.query({}).catch(() => []) ?? [];
+    state.containers = new Map(identities.flatMap(c => [[c.cookieStoreId, c], [`name:${c.name}`, c]]));
 
     const windowValues = await Promise.all(windows.map(async window => ({
         name: (await browser.sessions.getWindowValue(window.id, 'givenName')) || '',
@@ -204,7 +212,7 @@ async function load() {
         const section = makeSection(group, null, null);
         section.items = flatLinks(entry.children).map((link, i) => {
             const [title, props] = parseTitleJSON(link.title);
-            return { key: `u:${entry.id}:${i}`, kind: 'link', id: null, index: i, title: title || link.url, url: link.url, rawTitle: link.title, pinned: !!props?.pinned, section };
+            return { key: `u:${entry.id}:${i}`, kind: 'link', id: null, index: i, title: title || link.url, url: link.url, rawTitle: link.title, pinned: !!props?.pinned, container: props?.container, section };
         });
         closedGroups.push(group);
     }
@@ -281,6 +289,7 @@ const tabItem = (tab, section) => ({
     key: `t:${tab.id}`, kind: 'tab', id: tab.id, index: tab.index,
     title: tab.title || tab.url, url: deplaceholderize(tab.url), favIconUrl: tab.favIconUrl,
     pinned: tab.pinned, active: tab.active, discarded: tab.discarded, section,
+    audible: tab.audible, muted: tab.mutedInfo?.muted, cookieStoreId: tab.cookieStoreId, rawUrl: tab.url,
 });
 
 /**
@@ -290,7 +299,7 @@ const tabItem = (tab, section) => ({
  */
 const bookmarkItems = (folder, section) => (folder.children ?? []).filter(node => node.url).map(node => {
     const [title, props] = parseTitleJSON(node.title);
-    return { key: `b:${node.id}`, kind: 'bm', id: node.id, index: node.index, title: title || node.url, url: node.url, rawTitle: node.title, pinned: !!props?.pinned, section };
+    return { key: `b:${node.id}`, kind: 'bm', id: node.id, index: node.index, title: title || node.url, url: node.url, rawTitle: node.title, pinned: !!props?.pinned, container: props?.container, section };
 });
 
 /** @param {Group} group @returns {Category} */
@@ -405,6 +414,11 @@ function appendMinimizedLabel($box, group, list) {
 }
 
 function render() {
+    // Redrawing replaces every element: remember what had the keyboard focus, to give it back afterwards
+    const $focused = /** @type {HTMLElement?} */ (document.activeElement?.closest?.('#main .row, #main .ghead[tabindex="0"]'));
+    const focusSelector = $focused && ($focused.classList.contains('row')
+        ? `.row[data-key="${CSS.escape($focused.dataset.key)}"]`
+        : `${$focused.closest('#nav') ? '#nav' : '#pane'} .ghead[data-group="${CSS.escape($focused.dataset.group)}"]`);
     document.body.classList.toggle('wide', isWide());
     if (IS_PANEL) renderHere();
     $sort.value = state.sort;
@@ -437,7 +451,7 @@ function render() {
         }
         const shown = query ? visible : visible.filter(({ group }) => group.key === state.activeGroupKey);
         for (const { group, filter } of shown) {
-            $pane.append(groupHeader(group, { title: true }), groupBody(group, filter));
+            $pane.append(groupHeader(group, { title: true }), h('div', { class: 'gsummary', text: groupSummary(group) }), groupBody(group, filter));
         }
         if (!visible.length)
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
@@ -465,6 +479,23 @@ function render() {
             $pane.append(h('p', { class: 'empty', text: query ? 'No tabs match.' : 'No windows.' }));
     }
     updateSelectionUI();
+    if (focusSelector)
+        /** @type {HTMLElement?} */ (document.querySelector(focusSelector))?.focus({ preventScroll: true });
+}
+
+/**
+ * One line about a window, under its name in the full page: tabs, state, other computers, last use.
+ * @param {Group} group
+ * @returns {string}
+ */
+function groupSummary(group) {
+    const count = tabCount(group);
+    const parts = [`${count} tab${count === 1 ? '' : 's'}`, dotTitle(group)];
+    if (group.others.length)
+        parts.push(`also on ${group.others.map(o => o.device).join(', ')}`);
+    if (group.lastUsed && !(group.open?.id === state.currentWindowId))
+        parts.push(`${group.open ? 'used' : 'changed'} ${timeAgo(group.lastUsed)}`);
+    return parts.join(' · ');
 }
 
 /**
@@ -634,11 +665,11 @@ function groupHeader(group, { nav, title, expanded } = {}) {
 
     if (state.selectedGroups.has(group.key)) classes.push('picked');
     const $pick = title ? null : h('input', { type: 'checkbox', class: 'gpick', checked: state.selectedGroups.has(group.key), 'aria-label': `Select ${displayName(group)}`, tabindex: '-1' });
-    return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null, tabindex: title ? null : '0', role: title ? null : 'button', 'aria-expanded': nav || title ? null : String(!!expanded) },
+    return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null, tabindex: title ? null : '0', role: title ? null : 'button', 'aria-label': title ? null : displayName(group), 'aria-expanded': nav || title ? null : String(!!expanded) },
         h('span', { class: 'caret', text: '▸' }),
         $pick,
         h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
-        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, text: displayName(group), title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯ or with F2' : `${IS_PANEL ? 'Click' : 'Double-click'} to switch to this window. Rename it from ⋯ or with F2`) : canRename(group) ? (group.meta.unnamed ? `Kept because it was closed. ${IS_PANEL ? 'Click' : 'Double-click'} to reopen it; name it from ⋯ or with F2` : `${IS_PANEL ? 'Click' : 'Double-click'} to reopen it. Rename it from ⋯ or with F2`) : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }),
+        h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯ or with F2' : `${IS_PANEL ? 'Click' : 'Double-click'} to switch to this window. Rename it from ⋯ or with F2`) : canRename(group) ? (group.meta.unnamed ? `Kept because it was closed. ${IS_PANEL ? 'Click' : 'Double-click'} to reopen it; name it from ⋯ or with F2` : `${IS_PANEL ? 'Click' : 'Double-click'} to reopen it. Rename it from ⋯ or with F2`) : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }, ...highlight(displayName(group))),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
         ...tags.map(tag => h('span', { class: 'tag', text: tag, title: /^goes /.test(tag) ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null })),
@@ -653,6 +684,8 @@ const ICONS = {
     open: ['M2.5 3.5h11v10h-11z', 'M2.5 6h11', 'M8 12V8.5', 'M6.2 10.2 8 8.4l1.8 1.8'],
     move: ['M1.5 5.5h5v6h-5z', 'M8.5 8.5h6', 'M12.5 6.5l2 2-2 2'],
     moveGo: ['M1.5 5.5h4v6h-4z', 'M7 8.5h3.5', 'M8.8 6.5l2 2-2 2', 'M12.3 6.5l2 2-2 2'],
+    sound: ['M2.5 6h2.5l3.5-3v10l-3.5-3h-2.5z', 'M11 5.5a3.5 3.5 0 0 1 0 5', 'M12.8 3.6a6.2 6.2 0 0 1 0 8.8'],
+    muted: ['M2.5 6h2.5l3.5-3v10l-3.5-3h-2.5z', 'M11 6l3.5 3.5', 'M14.5 6 11 9.5'],
 };
 
 /**
@@ -934,13 +967,53 @@ function itemRow(item) {
     if (item.discarded) classes.push('discarded');
     if (state.selected.has(item.key)) classes.push('selected');
     const readOnly = !item.section.target;
-    return h('div', { class: classes.join(' '), draggable: 'true', dataset: { key: item.key }, title: `${item.title}\n${item.url}` },
+    const container = containerOf(item);
+    const $ctx = container ? h('span', { class: 'ctx', title: `Container: ${container.name}` }) : null;
+    $ctx?.style.setProperty('--ctx', container.colorCode || 'var(--soft-text)');
+    return h('div', { class: classes.join(' '), draggable: 'true', tabindex: '-1', dataset: { key: item.key }, title: `${item.title}\n${item.url}${container ? `\nContainer: ${container.name}` : ''}` },
+        $ctx,
         favicon(item),
         item.pinned ? h('span', { class: 'pin', title: 'Pinned', text: '📌' }) : null,
-        h('span', { class: 'title', text: item.title }),
-        h('span', { class: 'host', text: hostOf(item.url) }),
-        readOnly ? null : h('button', { type: 'button', class: 'x', dataset: { action: 'close' }, title: item.kind === 'tab' ? 'Close tab' : 'Remove saved tab', text: '×' }),
+        h('span', { class: 'title' }, ...highlight(item.title)),
+        h('span', { class: 'host' }, ...highlight(hostOf(item.url))),
+        item.kind === 'tab' && (item.audible || item.muted)
+            ? iconButton('mute', item.muted ? 'muted' : 'sound', item.muted ? 'Unmute this tab' : 'Mute this tab', `audio${item.muted ? ' muted' : ''}`)
+            : null,
+        readOnly ? null : h('button', { type: 'button', class: 'x', dataset: { action: 'close' }, title: item.kind === 'tab' ? 'Close tab (or middle-click it)' : 'Remove saved tab', text: '×' }),
     );
+}
+
+/**
+ * The tab's container (open tabs by id, saved tabs by the name kept with them), if it has one.
+ * @param {Item} item
+ * @returns {{ name: string, colorCode: string }?}
+ */
+function containerOf(item) {
+    if (item.cookieStoreId)
+        return state.containers.get(item.cookieStoreId) ?? null;
+    if (item.container)
+        return state.containers.get(`name:${item.container}`) ?? { name: item.container, colorCode: '' };
+    return null;
+}
+
+/**
+ * Text with the search words marked.
+ * @param {string} text
+ * @returns {(string | HTMLElement)[]}
+ */
+function highlight(text) {
+    const query = state.query.toLowerCase();
+    const lower = text.toLowerCase();
+    if (!query || lower.length !== text.length)
+        return [text];
+    const parts = [];
+    let from = 0;
+    for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, from)) {
+        parts.push(text.slice(from, at), h('mark', { text: text.slice(at, at + query.length) }));
+        from = at + query.length;
+    }
+    parts.push(text.slice(from));
+    return parts.filter(part => part !== '');
 }
 
 /**
@@ -951,8 +1024,11 @@ function favicon(item) {
     const src = item.favIconUrl;
     if (src && (src.startsWith('https:') || src.startsWith('http:') || src.startsWith('data:image')))
         return h('img', { class: 'fav', src, alt: '' });
-    const letter = (hostOf(item.url).replace(/^www\./, '')[0] || '•').toUpperCase();
-    return h('span', { class: 'fav', text: letter, 'aria-hidden': 'true' });
+    const site = hostOf(item.url).replace(/^www\./, '');
+    const $badge = h('span', { class: 'fav', text: (site[0] || '•').toUpperCase(), 'aria-hidden': 'true' });
+    if (site) // Each site gets its own colour, so saved tabs (which have no icons) are easier to tell apart
+        $badge.style.setProperty('--hue', String([...site].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 360, 7)));
+    return $badge;
 }
 
 /**
@@ -1222,18 +1298,56 @@ async function goTo(item) {
  * @param {Item[]} items
  */
 async function closeItems(items) {
-    const tabIds = items.filter(item => item.kind === 'tab').map(item => item.id);
+    const tabs = items.filter(item => item.kind === 'tab');
     const bookmarks = items.filter(item => item.kind === 'bm' && item.section.target);
     const skipped = items.filter(item => item.kind === 'bm' && !item.section.target).length;
-    if (tabIds.length)
-        await browser.tabs.remove(tabIds).catch(e => showStatus(`Could not close tabs: ${e.message}`));
+    // What's needed to put them back (Undo)
+    const saved = bookmarks.map(item => ({ parentId: item.section.target.folderId, index: item.index, title: item.rawTitle ?? item.title, url: item.url }));
+    let closed = 0;
+    if (tabs.length) {
+        await browser.tabs.remove(tabs.map(item => item.id))
+            .then(() => closed = tabs.length)
+            .catch(e => showStatus(`Could not close tabs: ${e.message}`));
+    }
+    let removed = 0;
     for (const { id } of bookmarks)
-        await browser.bookmarks.remove(id).catch(() => {});
+        await browser.bookmarks.remove(id).then(() => removed++, () => {});
     for (const item of items)
         state.selected.delete(item.key);
-    if (skipped)
-        showStatus(`${skipped} tab(s) saved on another device were left alone. Remove them on that device.`);
     updateSelectionUI();
+    if (skipped) {
+        showStatus(`${skipped} tab(s) saved on another device were left alone. Remove them on that device.`);
+    } else if (closed || removed) {
+        const what = closed + removed === 1 ? `"${items.find(item => item.kind !== 'link')?.title ?? 'tab'}"` : `${closed + removed} tabs`;
+        showStatus(`${closed ? 'Closed' : 'Removed'} ${what}`, { label: 'Undo', run: () => undoClose(closed ? tabs : [], saved.slice(0, removed)) });
+    }
+}
+
+/**
+ * Put back tabs that were just closed (from Firefox's recently closed list) and saved tabs that were just removed.
+ * @param {Item[]} tabs
+ * @param {{ parentId: BNodeId, index: number, title: string, url: string }[]} saved
+ */
+async function undoClose(tabs, saved) {
+    let back = 0;
+    if (tabs.length) {
+        const recent = await browser.sessions.getRecentlyClosed({ maxResults: 25 });
+        const used = new Set();
+        for (const item of [...tabs].reverse()) {
+            const url = item.rawUrl ?? item.url;
+            const entry = recent.find(e => e.tab && !used.has(e.tab.sessionId) && e.tab.url === url)
+                ?? recent.find(e => e.window && !used.has(e.window.sessionId) && e.window.tabs?.some(t => t.url === url));
+            const sessionId = entry?.tab?.sessionId ?? entry?.window?.sessionId;
+            if (!sessionId)
+                continue;
+            used.add(sessionId);
+            await browser.sessions.restore(sessionId).then(() => back += entry.tab ? 1 : entry.window.tabs.length, () => {});
+        }
+    }
+    for (const bookmark of [...saved].sort((a, b) => a.index - b.index))
+        await browser.bookmarks.create(bookmark).then(() => back++, () => {});
+    showStatus(back ? `Put back ${back} tab${back === 1 ? '' : 's'}` : 'Could not put them back: Firefox no longer has them');
+    scheduleRefresh();
 }
 
 /**
@@ -1474,15 +1588,30 @@ async function emptyBin() {
 
 /** Items for the toolbar's ⋯ menu. */
 function toolsMenuItems() {
-    const items = [
+    const items = [];
+    if (!isWide()) {
+        items.push({ label: 'Expand all windows', run: () => setAllExpanded(true) });
+        items.push({ label: 'Collapse all windows', run: () => setAllExpanded(false) });
+    }
+    items.push(
         { label: 'Section order…', run: sectionOrderDialog },
         { label: 'Export backup', run: exportBackup },
         { label: 'Import backup…', run: importBackup },
-    ];
+    );
     if (state.trash.length) {
         items.push({ label: 'Empty Recycle bin…', danger: true, run: emptyBin });
     }
     return items;
+}
+
+/**
+ * Show or hide the tabs of every window.
+ * @param {boolean} expand
+ */
+function setAllExpanded(expand) {
+    state.expanded = new Set(expand ? state.groups.map(group => group.key) : []);
+    saveExpanded();
+    render();
 }
 
 /**
@@ -1773,7 +1902,15 @@ async function closeWindow(group) {
         if (count > 1 && !await confirmDialog(`Private windows aren't saved. Close it and its ${count} tabs?`, 'Close window'))
             return;
     }
+    const name = displayName(group);
     await browser.windows.remove(group.open.id);
+    showStatus(`Closed "${name}"`, { label: 'Undo', run: async () => {
+        const [entry] = (await browser.sessions.getRecentlyClosed({ maxResults: 1 })).filter(e => e.window);
+        if (entry)
+            await browser.sessions.restore(entry.window.sessionId);
+        else
+            showStatus('Could not reopen it: Firefox no longer has it');
+    } });
 }
 
 /**
@@ -1843,6 +1980,8 @@ document.addEventListener('click', async event => {
             const item = itemsByKey.get($row.dataset.key);
             if (action === 'close')
                 return closeItems(state.selected.has(item.key) ? selectedItems() : [item]);
+            if (action === 'mute')
+                return browser.tabs.update(item.id, { muted: !item.muted });
         }
         const group = groupsByKey.get($head?.dataset.group);
         if (!group)
@@ -1948,11 +2087,26 @@ function onHeadKey(event, $head) {
     const group = groupsByKey.get($head.dataset.group);
     if (!group)
         return;
-    const heads = [...document.querySelectorAll('.ghead[tabindex="0"]')];
-    const i = heads.indexOf($head);
+    const key = group.key;
+    const expandable = !isWide() && !$head.classList.contains('title') && !isSearching();
     switch (event.key) {
-        case 'ArrowDown': heads[i + 1]?.focus(); break;
-        case 'ArrowUp': (heads[i - 1] ?? $search).focus(); break;
+        case 'ArrowDown': case 'ArrowUp': case 'Home': case 'End': moveFocus($head, event.key); break;
+        case 'ArrowRight':
+            if (expandable && !state.expanded.has(key)) {
+                state.expanded.add(key);
+                saveExpanded();
+                render();
+            } else {
+                moveFocus($head, 'ArrowDown');
+            }
+            break;
+        case 'ArrowLeft':
+            if (expandable && state.expanded.has(key)) {
+                state.expanded.delete(key);
+                saveExpanded();
+                render();
+            }
+            break;
         case 'Enter':
             if (IS_PANEL && event.shiftKey && group.open && group.open.id !== state.currentWindowId)
                 moveCurrentTab(group, true);
@@ -1965,6 +2119,7 @@ function onHeadKey(event, $head) {
             break;
         case ' ':
             if (event.ctrlKey || event.metaKey) toggleGroupPick(group.key, false);
+            else if (expandable) $head.querySelector('.caret')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
             else $head.click();
             break;
         case 'ContextMenu': {
@@ -1976,6 +2131,68 @@ function onHeadKey(event, $head) {
     }
     event.preventDefault();
 }
+
+/** @returns {boolean} Whether a search is showing (every match is unfolded then) */
+const isSearching = () => !!state.query;
+
+/** Window headers and tab rows the keyboard can move through, in screen order. @returns {HTMLElement[]} */
+const focusables = () => [...document.querySelectorAll('#main .ghead[tabindex="0"], #main .row')];
+
+/**
+ * Move the keyboard focus to the next or previous window or tab (Up from the top goes to the search box).
+ * @param {HTMLElement} $from
+ * @param {string} key - ArrowDown, ArrowUp, Home or End
+ */
+function moveFocus($from, key) {
+    const list = focusables();
+    const i = list.indexOf($from);
+    const $to = key === 'Home' ? list[0] : key === 'End' ? list.at(-1) : key === 'ArrowDown' ? list[i + 1] : list[i - 1];
+    if ($to)
+        $to.focus();
+    else if (key === 'ArrowUp')
+        $search.focus();
+    $to?.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * Keyboard on a tab: Enter goes to it, Delete closes it (or the selected tabs), Space selects it, Left goes to its window.
+ * @param {KeyboardEvent} event
+ * @param {HTMLElement} $row
+ */
+function onRowKey(event, $row) {
+    const item = itemsByKey.get($row.dataset.key);
+    if (!item)
+        return;
+    switch (event.key) {
+        case 'ArrowDown': case 'ArrowUp': case 'Home': case 'End': moveFocus($row, event.key); break;
+        case 'ArrowLeft': {
+            const $gbody = $row.closest('.gbody');
+            /** @type {HTMLElement?} */ (document.querySelector(`#main .ghead[tabindex="0"][data-group="${CSS.escape($gbody?.dataset.group ?? '')}"]`))?.focus();
+            break;
+        }
+        case 'Enter': goTo(item); break;
+        case 'Delete': closeItems(state.selected.has(item.key) ? selectedItems() : [item]); break;
+        case ' ':
+            state.selected.has(item.key) ? state.selected.delete(item.key) : state.selected.add(item.key);
+            state.lastClickedKey = item.key;
+            updateSelectionUI();
+            break;
+        default: return;
+    }
+    event.preventDefault();
+}
+
+// Middle-click a tab: close it, as in Firefox's tab bar
+document.addEventListener('mousedown', event => {
+    if (event.button === 1 && /** @type {HTMLElement} */ (event.target).closest('.row'))
+        event.preventDefault(); // No autoscroll
+});
+document.addEventListener('auxclick', event => {
+    const $row = /** @type {HTMLElement} */ (event.target).closest('.row');
+    const item = $row && event.button === 1 && itemsByKey.get($row.dataset.key);
+    if (item && item.section.target && !$row.querySelector('input'))
+        closeItems([item]);
+});
 
 document.addEventListener('contextmenu', event => {
     const $head = /** @type {HTMLElement} */ (event.target).closest('.ghead');
@@ -2012,6 +2229,15 @@ document.addEventListener('keydown', event => {
     }
     if ($head && event.target === $head)
         return onHeadKey(event, $head);
+    const $row = /** @type {HTMLElement} */ (event.target).closest?.('#main .row');
+    if ($row && event.target === $row)
+        return onRowKey(event, $row);
+    if (event.key === '/' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)) {
+        $search.focus();
+        $search.select();
+        event.preventDefault();
+        return;
+    }
     if (event.target === $search && event.key === 'ArrowDown') {
         /** @type {HTMLElement?} */ (document.querySelector('.ghead[tabindex="0"]'))?.focus();
         event.preventDefault();
@@ -2502,17 +2728,34 @@ for (const type of ['mousedown', 'scroll', 'focusout', 'keydown'])
 
 let statusTimer = 0;
 
-/** @param {string} text */
-function showStatus(text) {
+/**
+ * A short message at the bottom, optionally with one button (such as Undo). It goes after a few seconds, but not while
+ * the mouse is on it.
+ * @param {string} text
+ * @param {{ label: string, run: () => any }} [action]
+ */
+function showStatus(text, action) {
     const $status = $('status');
-    $status.textContent = text;
+    $status.replaceChildren(h('span', { class: 'statusText', text }));
+    if (action) {
+        const $b = h('button', { type: 'button', class: 'statusAction', text: action.label });
+        $b.addEventListener('click', () => {
+            hideStatus();
+            Promise.resolve(action.run()).catch(e => showStatus(e.message));
+        });
+        $status.append($b);
+    }
     $status.hidden = false;
+    $status.dataset.ms = String(action ? 8000 : 5000);
     clearTimeout(statusTimer);
-    statusTimer = setTimeout(hideStatus, 5000);
+    statusTimer = setTimeout(hideStatus, +$status.dataset.ms);
 }
 function hideStatus() {
+    clearTimeout(statusTimer);
     $('status').hidden = true;
 }
+$('status').addEventListener('mouseenter', () => clearTimeout(statusTimer));
+$('status').addEventListener('mouseleave', () => { statusTimer = setTimeout(hideStatus, 2500); });
 
 /**
  * In-page dialog (window.confirm()/prompt() are not available in the sidebar).
@@ -2582,7 +2825,9 @@ const promptDialog = (text, okLabel, input = {}) => showDialog(text, okLabel, { 
 function openMenu(items, $anchor, x = 0, y = 0) {
     closeMenu();
     const $menu = h('div', { id: 'menu', role: 'menu' });
-    for (const item of items) {
+    items.forEach((item, i) => {
+        if (item.danger && i && !items[i - 1].danger) // Keep destructive items apart
+            $menu.append(h('div', { class: 'menuSep', role: 'separator' }));
         const $item = h('button', { type: 'button', role: 'menuitem', class: item.danger ? 'danger' : null, text: item.label });
         $item.addEventListener('click', event => {
             event.stopPropagation();
@@ -2590,7 +2835,7 @@ function openMenu(items, $anchor, x = 0, y = 0) {
             Promise.resolve(item.run()).catch(e => showStatus(e.message));
         });
         $menu.append($item);
-    }
+    });
     document.body.append($menu);
     if ($anchor) {
         const rect = $anchor.getBoundingClientRect();
@@ -2619,10 +2864,11 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
         closeMenu();
         event.stopImmediatePropagation();
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
         const $items = [...$menu.querySelectorAll('button')];
         const i = $items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
-        $items[(i + (event.key === 'ArrowDown' ? 1 : -1) + $items.length) % $items.length].focus();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? $items.length - 1 : (i + (event.key === 'ArrowDown' ? 1 : -1) + $items.length) % $items.length;
+        $items[next].focus();
         event.preventDefault();
     }
 }, true);
@@ -2686,4 +2932,6 @@ if (IS_PANEL) {
     state.expanded.delete(`w:${state.currentWindowId}`); // The strip on top covers this window; its tabs open with a click
     render();
     $search.focus();
+} else {
+    document.querySelector('#main .ghead.current')?.scrollIntoView({ block: 'nearest' });
 }
