@@ -144,6 +144,13 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - Keyboard: ↑/↓/Home/End move through window headers and tab rows; → / ← show or hide tabs; ← on a tab goes to its window; Enter, Delete and Space work on tabs. Focus is kept across redraws.
   - ⋯ (bottom) → Expand all / Collapse all windows.
   - Look: tab counts as pills, menus with more padding and a separator above destructive items, dialogs and menus with soft shadows and a short pop-in, a magnifier in the search box, the selected window highlighted, the full page shows a line under the window name (tabs, state, other computers, last use) and a wider window list (300 px). Window headers have an accessible name.
+- 1.9.0 (user request: the looks felt bland; they liked all four drafted directions and asked for all of them, and more, as a Look setting): five new looks, listed first in Settings → Look; One accent, Quiet and Soft panels stay (default unchanged, so a saved choice is kept).
+  - **Aurora**: a glow of the accent colour (and a violet mixed from it) behind the top, glassy rounded window cards (header and tabs share one card), the current window lit with an accent gradient, glowing state dots, gradient + Window button.
+  - **Window colours**: every window has a colour and a letter tile (colour picked from its name out of 9, or chosen with ⋯ → Window colour…, stored in `window_colors` in local storage by order key, so all views on this computer agree). A strip of tiles for the open windows sits under the search box (click to switch, + for a new window). The current window is filled with its colour; tabs hang off a rail in that colour. Stashed tiles are outlined, closed ones faded.
+  - **Neon**: code font, square corners, black in dark mode, accent-coloured headings with a fading rule, glows on the current window, dots and messages; counts in [brackets].
+  - **Roomy**: big section headings with "N windows · N tabs", bigger window names with a line under each ("5 tabs · open and saved"), a stack of the window's first three site icons instead of the count.
+  - **Paper** (Claude's extra): warm paper colours (and a dark sepia), serif names and headings, italic accent section headings with a rule, dashed tab rails.
+  - The extra parts (tiles, strip, line, site stack, section counts) are always rendered and hidden unless a look shows them.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

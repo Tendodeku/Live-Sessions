@@ -47,7 +47,7 @@ export const STORED_PROPS = {
     snooze_action: 'reopen', // When a stash's snooze ends: 'reopen' it, or 'notify' only
 
     theme: '',
-    look: 'accent', // Sidebar, panel and full page look: 'quiet' (grey only), 'accent' (one colour), 'panels' (grouped boxes)
+    look: 'accent', // Sidebar, panel and full page look: 'aurora', 'colours', 'neon', 'roomy', 'paper', or the plainer 'accent' (one colour), 'quiet' (grey only), 'panels' (grouped boxes)
     dark_bg: '#070707', // Dark mode background colour (older versions stored 'black', 'deep' or 'soft')
     panel_size: 'medium', // Toolbar panel size: 'small', 'medium' or 'large'
     density: 'comfortable', // Row spacing in the panel, sidebar and full page: 'comfortable' or 'compact'

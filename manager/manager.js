@@ -109,6 +109,7 @@ const state = {
     /** Unnamed closed windows, kept on this device (not in bookmarks). @type {import('../background/history.js').LooseWindow[]} */ loose: [],
     /** The Recycle bin keeps windows this many days (0 = until emptied). */ binDays: 30,
     /** Stashed windows go to the Recycle bin after this many days (0 = never). */ stashDays: 0,
+    /** Colours picked for windows (order key → colour), for the Window colours look. @type {Object<string, string>} */ windowColors: {},
     /** Firefox containers by cookieStoreId and by `name:<name>`. @type {Map<string, { name: string, colorCode: string }>} */ containers: new Map(),
 };
 /** @type {Map<string, Item>} */ let itemsByKey = new Map();
@@ -125,9 +126,9 @@ async function load() {
     ]);
     state.currentWindowId = currentWindow.id;
     state.trash = await browser.runtime.sendMessage({ type: 'historyTrash' }).catch(() => []) ?? [];
-    const [closed, { section_order }] = await Promise.all([
+    const [closed, { section_order, window_colors }] = await Promise.all([
         browser.runtime.sendMessage({ type: 'historyClosedTimes' }).catch(() => null),
-        browser.storage.local.get('section_order').catch(() => ({})),
+        browser.storage.local.get(['section_order', 'window_colors']).catch(() => ({})),
     ]);
     state.closedTimes = closed?.times ?? {};
     state.expireDays = closed?.days ?? 14;
@@ -135,6 +136,7 @@ async function load() {
     state.binDays = closed?.binDays ?? 30;
     state.stashDays = closed?.stashDays ?? 0;
     state.sectionOrder = cleanSectionOrder(section_order);
+    state.windowColors = window_colors && typeof window_colors === 'object' ? window_colors : {};
     const identities = await browser.contextualIdentities?.query({}).catch(() => []) ?? [];
     state.containers = new Map(identities.flatMap(c => [[c.cookieStoreId, c], [`name:${c.name}`, c]]));
 
@@ -430,6 +432,7 @@ function render() {
 
     $nav.replaceChildren();
     $pane.replaceChildren();
+    renderStrip();
 
     if (isWide()) {
         // Left: window list. Right: the selected window, or all search matches
@@ -440,7 +443,7 @@ function render() {
             }
             if (!list.length && (query || category === 'imported'))
                 continue;
-            const $box = listBox(category, listHeading(category, heading));
+            const $box = listBox(category, listHeading(category, heading, undefined, list));
             if (!list.length)
                 $box.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group } of list) {
@@ -463,7 +466,7 @@ function render() {
             }
             if (!list.length && (query || category === 'imported'))
                 continue;
-            const $box = listBox(category, listHeading(category, heading));
+            const $box = listBox(category, listHeading(category, heading, undefined, list));
             if (!list.length)
                 $box.append(h('div', { class: 'emptySection', text: EMPTY_TEXT[category] }));
             for (const { group, filter } of list) {
@@ -489,13 +492,31 @@ function render() {
  * @returns {string}
  */
 function groupSummary(group) {
+    return [shortSummary(group), ...summaryExtras(group)].join(' · ');
+}
+
+/**
+ * The short form, under each window's name in the Roomy look: tabs and state.
+ * @param {Group} group
+ * @returns {string}
+ */
+function shortSummary(group) {
     const count = tabCount(group);
-    const parts = [`${count} tab${count === 1 ? '' : 's'}`, dotTitle(group)];
+    const where = group.open?.id === state.currentWindowId ? 'you are here' : dotTitle(group).toLowerCase();
+    return `${count} tab${count === 1 ? '' : 's'} · ${where}`;
+}
+
+/**
+ * @param {Group} group
+ * @returns {string[]}
+ */
+function summaryExtras(group) {
+    const parts = [];
     if (group.others.length)
         parts.push(`also on ${group.others.map(o => o.device).join(', ')}`);
     if (group.lastUsed && !(group.open?.id === state.currentWindowId))
         parts.push(`${group.open ? 'used' : 'changed'} ${timeAgo(group.lastUsed)}`);
-    return parts.join(' · ');
+    return parts;
 }
 
 /**
@@ -514,14 +535,17 @@ const EMPTY_TEXT = { open: 'No open windows', stashed: 'Nothing stashed. Stash a
  * @param {Node} [lead] - Shown before the heading text (the Recycle bin's toggle)
  * @returns {HTMLElement}
  */
-function listHeading(category, heading, lead) {
+function listHeading(category, heading, lead, list) {
     const hint = category === 'closed' ? (state.expireDays > 0 ? `Closed windows are kept for ${state.expireDays} days after you last use them, then go to the Recycle bin.` : 'Closed windows are kept until you delete them.')
         : category === 'stashed' ? (state.stashDays > 0 ? `Windows you put away on purpose, kept ${state.stashDays} days after you stash them; a snoozed one comes back by itself.` : 'Windows you put away on purpose. They stay until you delete them; a snoozed one comes back by itself.')
         : category === 'bin' ? (state.binDays > 0 ? `Deleted and expired windows, kept ${state.binDays} days.` : 'Deleted and expired windows, kept until you empty the bin.') : null;
     const $order = h('button', { type: 'button', class: 'secOrder', title: 'Change the order of the lists (or drag a heading)', 'aria-label': 'Change the order of the lists', text: '⇅' });
     $order.addEventListener('click', event => { event.stopPropagation(); sectionOrderDialog(); });
+    const windows = list?.length ?? 0;
+    const tabs = list?.reduce((n, { group }) => n + tabCount(group), 0) ?? 0;
+    const $count = list && windows ? h('span', { class: 'secCount', text: `${windows} window${windows === 1 ? '' : 's'} · ${tabs} tab${tabs === 1 ? '' : 's'}` }) : null;
     return h('div', { class: 'listHeading', draggable: 'true', dataset: { category }, title: hint },
-        lead ?? null, h('span', { class: 'secText', text: heading }), $order);
+        lead ?? null, h('span', { class: 'secText', text: heading }), $count, $order);
 }
 
 /**
@@ -664,18 +688,100 @@ function groupHeader(group, { nav, title, expanded } = {}) {
     if (group.meta.woke) classes.push('woke');
 
     if (state.selectedGroups.has(group.key)) classes.push('picked');
+    const items = (mainSection(group) ?? group.sections[0])?.items ?? [];
+    const $stack = h('span', { class: 'gstack', 'aria-hidden': 'true' }, ...items.slice(0, 3).map(favicon));
     const $pick = title ? null : h('input', { type: 'checkbox', class: 'gpick', checked: state.selectedGroups.has(group.key), 'aria-label': `Select ${displayName(group)}`, tabindex: '-1' });
-    return h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null, tabindex: title ? null : '0', role: title ? null : 'button', 'aria-label': title ? null : displayName(group), 'aria-expanded': nav || title ? null : String(!!expanded) },
+    const $head = h('div', { class: classes.join(' '), draggable: title ? null : 'true', dataset: { group: group.key }, title: nav ? displayName(group) : null, tabindex: title ? null : '0', role: title ? null : 'button', 'aria-label': title ? null : displayName(group), 'aria-expanded': nav || title ? null : String(!!expanded) },
         h('span', { class: 'caret', text: '▸' }),
         $pick,
         h('span', { class: `dot ${dotClass(group)}`, title: dotTitle(group) }),
+        h('span', { class: 'gtile', 'aria-hidden': 'true', text: initialOf(group) }),
         h('span', { class: `gname${group.name && !group.meta.unnamed ? '' : ' unnamed'}`, title: group.open ? (group.open.id === state.currentWindowId ? 'The window you are in. Rename it from ⋯ or with F2' : `${IS_PANEL ? 'Click' : 'Double-click'} to switch to this window. Rename it from ⋯ or with F2`) : canRename(group) ? (group.meta.unnamed ? `Kept because it was closed. ${IS_PANEL ? 'Click' : 'Double-click'} to reopen it; name it from ⋯ or with F2` : `${IS_PANEL ? 'Click' : 'Double-click'} to reopen it. Rename it from ⋯ or with F2`) : group.importFolder ? 'Not made by Live Sessions: click Set up to name it and keep it saved' : null }, ...highlight(displayName(group))),
         group.meta.woke ? h('span', { class: 'tag back', text: 'back', title: 'Its snooze is over' }) : null,
         group.meta.note ? h('span', { class: 'gnote', text: group.meta.note, title: group.meta.note }) : null,
         ...tags.map(tag => h('span', { class: 'tag', text: tag, title: /^goes /.test(tag) ? 'Not used for a while: it moves to the Recycle bin soon. Open it, or stash it to keep it.' : null })),
+        $stack,
         h('span', { class: 'gcount', text: String(tabCount(group)) }),
         actions,
+        title ? null : h('span', { class: 'gmeta', text: shortSummary(group) }),
     );
+    $head.style.setProperty('--wc', windowColor(group));
+    return $head;
+}
+
+/** Colours a window can get in the Window colours look. */
+const WINDOW_COLORS = ['#e5484d', '#f76b15', '#e2a336', '#30a46c', '#12a594', '#0090ff', '#3e63dd', '#8e4ec6', '#d6409f', '#8d8d86'];
+
+/**
+ * A window's colour: the one picked for it, or one chosen from its name so it stays the same.
+ * @param {Group} group
+ * @returns {string}
+ */
+function windowColor(group) {
+    const picked = state.windowColors[orderKey(group)];
+    if (picked)
+        return picked;
+    const seed = group.name || group.lsid || group.key;
+    return WINDOW_COLORS[[...seed].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 9973, 3) % (WINDOW_COLORS.length - 1)];
+}
+
+/** @param {Group} group @returns {string} The letter on a window's tile */
+const initialOf = group => ([...displayName(group).replace(/^[^\p{L}\p{N}]+/u, '')][0] ?? '•').toUpperCase();
+
+/**
+ * Window colours look: a row of tiles for the open windows, to switch with one click.
+ */
+function renderStrip() {
+    let $strip = $('wstrip');
+    if (!$strip) {
+        $strip = h('div', { id: 'wstrip', role: 'toolbar', 'aria-label': 'Open windows' });
+        $('top').append($strip);
+    }
+    $strip.replaceChildren();
+    for (const group of sortedGroups('open')) {
+        const isCurrent = group.open.id === state.currentWindowId;
+        const $tile = h('button', { type: 'button', class: `stile${isCurrent ? ' current' : ''}${isMinimized(group) ? ' minimized' : ''}`, dataset: { group: group.key, tip: isCurrent ? `${displayName(group)} (you are here)` : `Switch to ${displayName(group)}` }, 'aria-label': displayName(group), text: initialOf(group) });
+        $tile.style.setProperty('--wc', windowColor(group));
+        $tile.addEventListener('click', () => !isCurrent && activateGroup(group));
+        $strip.append($tile);
+    }
+    const $add = h('button', { type: 'button', class: 'stile add', dataset: { tip: 'Open a new window' }, 'aria-label': 'Open a new window', text: '+' });
+    $add.addEventListener('click', () => newWindow());
+    $strip.append($add);
+}
+
+/**
+ * Pick a window's colour (Window colours look). Kept on this computer.
+ * @param {Group} group
+ */
+function colorDialog(group) {
+    const $overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Window colour' });
+    const close = () => { $overlay.remove(); removeEventListener('keydown', onKey, true); };
+    const onKey = event => { if (event.key === 'Escape') { close(); event.stopImmediatePropagation(); } };
+    const save = async color => {
+        close();
+        const colors = { ...state.windowColors };
+        if (color) colors[orderKey(group)] = color;
+        else delete colors[orderKey(group)];
+        await browser.storage.local.set({ window_colors: colors });
+    };
+    const current = state.windowColors[orderKey(group)];
+    const $swatches = h('div', { class: 'swatches' });
+    for (const color of WINDOW_COLORS) {
+        const $s = h('button', { type: 'button', class: `swatch${color === current ? ' on' : ''}`, 'aria-label': color, title: color });
+        $s.style.setProperty('--wc', color);
+        $s.addEventListener('click', () => save(color));
+        $swatches.append($s);
+    }
+    const $auto = h('button', { type: 'button', text: current ? 'Automatic' : '✓ Automatic' });
+    $auto.addEventListener('click', () => save(null));
+    const $cancel = h('button', { type: 'button', text: 'Cancel' });
+    $cancel.addEventListener('click', close);
+    $overlay.addEventListener('click', event => event.target === $overlay && close());
+    $overlay.append(h('div', { class: 'box' }, h('h3', { text: `Colour for "${displayName(group)}"` }), h('p', { class: 'muted', text: 'Used by the Window colours look. Automatic picks one from the name.' }), $swatches, h('div', { class: 'buttons' }, $auto, $cancel)));
+    document.body.append($overlay);
+    addEventListener('keydown', onKey, true);
+    /** @type {HTMLElement?} */ ($swatches.querySelector('.on') ?? $swatches.firstElementChild)?.focus();
 }
 
 /** Line icons (16×16, drawn with the text colour) for the window buttons. */
@@ -772,6 +878,7 @@ function groupMenuItems(group) {
             items.push({ label: 'Version history…', run: () => showVersions(group) });
         if (group.ownFolder && group.name)
             items.push(keepStashedItem(group));
+        items.push(...colorItem(group));
         items.push(...sameComputerItems(group));
         items.push({ label: 'Close window', run: () => closeWindow(group), danger: true });
         return items;
@@ -825,11 +932,15 @@ function groupMenuItems(group) {
             items.push({ label: 'Stash with snooze or note…', run: () => stashDialog(group) });
         }
     }
+    items.push(...colorItem(group));
     items.push(...sameComputerItems(group));
     if (group.ownFolder)
         items.push({ label: 'Delete saved window…', run: () => deleteSaved(group), danger: true });
     return items;
 }
+
+/** @param {Group} group */
+const colorItem = group => document.body.classList.contains('look-colours') ? [{ label: 'Window colour…', run: () => colorDialog(group) }] : [];
 
 /**
  * "This is this computer" for each other computer this window is saved on: for a folder left behind by a reinstall.
@@ -922,6 +1033,7 @@ const keepStashedItem = group => ({
  */
 function groupBody(group, filter) {
     const body = h('div', { class: 'gbody', dataset: { group: group.key } });
+    body.style.setProperty('--wc', windowColor(group));
     const main = mainSection(group);
     const mainUrls = new Set((main?.items ?? []).map(item => item.url));
     group.sections.forEach((section, i) => {
@@ -1252,6 +1364,12 @@ browser.storage.onChanged.addListener((changes, area) => {
         state.sectionOrder = cleanSectionOrder(changes.section_order.newValue);
         render();
     }
+    if (changes.window_colors) {
+        state.windowColors = changes.window_colors.newValue ?? {};
+        render();
+    }
+    if (changes.look)
+        setTimeout(render); // theme.js swaps the look's class first
     // Closed unnamed windows, the Recycle bin, closing times and keep-times all live here: stay current with them
     if (!loading && Object.keys(changes).some(key => key.startsWith('ls:') || key.endsWith('_days')))
         scheduleRefresh();

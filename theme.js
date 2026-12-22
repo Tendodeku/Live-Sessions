@@ -1,7 +1,7 @@
 /** @param {string} theme @returns {boolean} */
 export const isDark = theme => (theme === 'dark') || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 
-const LOOKS = ['quiet', 'accent', 'panels'];
+const LOOKS = ['quiet', 'accent', 'panels', 'aurora', 'colours', 'neon', 'roomy', 'paper'];
 const DARK_BGS = { black: '#000000', deep: '#070707', soft: '#101010' };
 const DEFAULT_ACCENT = '#e5484d';
 
