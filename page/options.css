@@ -150,3 +150,11 @@ select {
     background: none;
     cursor: pointer;
 }
+
+
+/* Settings opens as its own tab */
+
+body { color-scheme: light; }
+body.dark { color-scheme: dark; } /* Dark fields and buttons */
+form { max-width: 54rem; margin: 0 auto; }
+body.dark #restart img { filter: invert(1); }

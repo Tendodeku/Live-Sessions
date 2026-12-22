@@ -31,7 +31,7 @@ function onClick({ target }) {
     if (target.matches('.themeBtn'))
         return $body.classList.toggle('dark');
     if (target.matches('.settingsBtn'))
-        return browser.runtime.openOptionsPage();
+        return browser.runtime.sendMessage({ type: 'settings' });
 }
 
 /**

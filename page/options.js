@@ -259,7 +259,7 @@ async function onFieldChanged({ target: $field }) {
     // Save
     const isAllSaved = (await Promise.all([ enablerMap.trigger($field), Setting.save($field) ])).every(Boolean);
     if (isAllSaved)
-        indicateSuccess($field.closest('.flex') || $field.closest('label'));
+        indicateSuccess($field.closest('.flex') || $field.closest('label') || $form.querySelector(`label[for="${$field.id}"]`));
 
     // After save
     switch (fieldName) {
@@ -315,13 +315,24 @@ async function onFieldChanged({ target: $field }) {
  * @listens MouseEvent - click in $form
  * @param {{ target: HTMLElement }} event
  */
-function onFormClicked({ target: $el }) {
-    if ($el.matches('.help'))
+function onFormClicked(event) {
+    /** @type {HTMLElement} */ const $el = event.target;
+    if ($el.matches('.help')) {
+        event.preventDefault();
         return browser.runtime.sendMessage({ type: 'help', hash: $el.getAttribute('href')});
+    }
     if ($el.closest('.shortcut-key'))
-        return browser.commands.openShortcutSettings();
-    if ($el.id === 'restart')
+        return openShortcuts();
+    if ($el.closest('#restart'))
         browser.runtime.reload();
+}
+
+/** Firefox's shortcuts page. It reuses an add-ons tab that's already open, maybe in another window: go there then. */
+async function openShortcuts() {
+    await browser.commands.openShortcutSettings();
+    const tab = (await browser.tabs.query({ active: true })).find(({ url }) => url?.startsWith('about:addons'));
+    if (tab)
+        browser.windows.update(tab.windowId, { focused: true });
 }
 
 init();
@@ -340,4 +351,7 @@ for (const $swatch of document.querySelectorAll('.swatch'))
         markSwatches();
     });
 $form.addEventListener('input', markSwatches);
-setTimeout(markSwatches, 300); // After the saved values are loaded$form.addEventListener('click', onFormClicked);
+setTimeout(markSwatches, 300); // After the saved values are loaded
+$form.addEventListener('click', onFormClicked);
+$form.addEventListener('submit', event => event.preventDefault()); // Enter in a field must not reload the page
+

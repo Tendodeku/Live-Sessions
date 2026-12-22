@@ -16,6 +16,11 @@ import * as Storage from '../storage.js';
  * @returns {Promise<Tab>}
  */
 export const openHelp = hash => Auto.openUniquePage('page/help.html', hash);
+
+/** Settings, as a tab in this window. (`runtime.openOptionsPage()` reuses any add-ons page already open, even in another
+ * or a minimized window, so the button seemed dead.) */
+export const openSettings = () => Auto.openUniquePage('page/options.html');
+
 /** Focus the full-page manager if already open, else open it. */
 export async function openManager() {
     const url = browser.runtime.getURL('manager/manager.html');

@@ -152,6 +152,11 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - **Paper** (Claude's extra): warm paper colours (and a dark sepia), serif names and headings, italic accent section headings with a rule, dashed tab rails.
   - The extra parts (tiles, strip, line, site stack, section counts) are always rendered and hidden unless a look shows them.
 - Right-click → Live Sessions → **Open toolbar panel** (user request): `browserAction.openPopup()`, called straight from the click like Open sidebar.
+- 1.9.1 (user report: the Settings button does nothing; then a check of every control in a real browser):
+  - **Settings opens as its own tab in the window you're in** (all Settings buttons). `runtime.openOptionsPage()` reuses any add-ons tab already open, even in another or a minimized window. Settings is still under the extension's Options in the add-ons manager too.
+  - Help, Settings: go to the tab in this window if there is one; copies elsewhere close, unless that would close their window.
+  - Fixed: the name window (right-click → Name, Duplicate as a saved window, New saved window, stash an unnamed window, Shift+Alt+N) opened blank; Restart, help links and shortcut buttons in Settings did nothing; picked window colours were wiped at start-up; Look, colour and size settings showed no saved tick.
+  - `tests/wiring.test.mjs` guards against these.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)

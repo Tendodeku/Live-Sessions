@@ -337,7 +337,7 @@ async function handleSend(isLink, kind, target, info, tab) {
  */
 export function openPrompt(request) {
     const params = new URLSearchParams({ request: JSON.stringify(request) });
-    browser.windows.create({ type: 'popup', url: `page/prompt.html?${params}`, width: 440, height: 200 });
+    browser.windows.create({ type: 'popup', url: browser.runtime.getURL(`page/prompt.html?${params}`), width: 440, height: 200 });
 }
 
 /**

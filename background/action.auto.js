@@ -9,18 +9,23 @@ import * as Winfo from './winfo.js';
 /* --- Pages --- */
 
 /**
- * Open extension page tab, closing any duplicates found.
+ * Show an extension page in the window you're in: go to its tab if there's one here, else open one. Copies in other
+ * windows are closed (unless that would close the window).
  * @param {string} pathname
  * @param {string} [hash]
  * @returns {Promise<Tab>}
  */
-export async function openUniquePage(pathname, hash) {
+export async function openUniquePage(pathname, hash = '') {
     /** @type {string} */ const url = browser.runtime.getURL(pathname);
-    /** @type {Tab[]} */ const tabsToClose = await browser.tabs.query({ url });
-    if (hash)
-        pathname += hash;
-    browser.tabs.remove(tabsToClose.map(tab => tab.id));
-    return browser.tabs.create({ url: `/${pathname}` });
+    const [window, tabs] = await Promise.all([browser.windows.getLastFocused(), browser.tabs.query({})]);
+    /** @type {Tab[]} */ const copies = tabs.filter(tab => tab.url?.split('#')[0] === url);
+    const here = copies.find(tab => tab.windowId === window.id);
+    const tab = here ?
+        await browser.tabs.update(here.id, { active: true, ...(hash ? { url: url + hash } : {}) }) :
+        await browser.tabs.create({ url: url + hash, ...(window.type === 'normal' ? { windowId: window.id } : {}) });
+    const isAlone = ({ windowId }) => tabs.filter(t => t.windowId === windowId).length === 1;
+    browser.tabs.remove(copies.filter(copy => copy.id !== tab.id && !isAlone(copy)).map(copy => copy.id));
+    return tab;
 }
 
 

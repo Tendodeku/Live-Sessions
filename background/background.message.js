@@ -37,7 +37,7 @@ function onMessage(fnCollection, request, sender) {
 }
 
 /** Requests that only read: no need to tell open views to refresh. */
-const READ_ONLY = new Set(['mirrorInfo', 'historyTrash', 'historyClosedTimes', 'historyVersions', 'help', 'openManager', 'menuPrompt', 'backupExport', 'warn']);
+const READ_ONLY = new Set(['mirrorInfo', 'historyTrash', 'historyClosedTimes', 'historyVersions', 'help', 'settings', 'openManager', 'menuPrompt', 'backupExport', 'warn']);
 /** @param {string} type @returns {boolean} */
 const changesWindows = type => !READ_ONLY.has(type) && /^(mirror|loose|history|panel|update|action|backup|managerNewWindow)/.test(type);
 
@@ -199,6 +199,9 @@ const INTERNAL = {
      * @see /popup/request.js#help
      */
     help: ({ hash }) => Action.openHelp(hash),
+
+    /** Open Settings in the current window. */
+    settings: () => Action.openSettings(),
 
     /**
      * @see /popup/request.js#showWarningBadge
@@ -365,8 +368,9 @@ const EXTERNAL = {
         properties = [...new Set(properties)];
 
         // Currently we only support 'name' property
-        if (properties.find(prop => prop !== 'name'))
-            throw new Error(`Unsupported property: ${prop}`);
+        const unsupported = properties.find(prop => prop !== 'name');
+        if (unsupported !== undefined)
+            throw new Error(`Unsupported property: ${unsupported}`);
 
         if (properties.length)
             _subscriptions[extensionId] = properties;
