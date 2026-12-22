@@ -1,6 +1,6 @@
 // Right-click menu for tabs, pages and links: "Live Sessions ▸"
 // Move tabs to another window (open or saved), open links in a window, and act on the current window
-// (name, stash, duplicate, tidy), reopen saved windows, open the sidebar or full page.
+// (name, stash, duplicate, tidy), reopen saved windows, open the toolbar panel, the sidebar or the full page.
 
 import * as Action from './action.js';
 import * as Mirror from './mirror.js';
@@ -42,6 +42,7 @@ export function init() {
 
     create({ id: 'ls-open', contexts: CONTEXTS, title: '&Open saved window' });
     create({ id: 'ls-sep3', contexts: CONTEXTS, type: 'separator' });
+    create({ id: 'ls-panel', contexts: CONTEXTS, title: 'Open toolbar &panel' });
     create({ id: 'ls-sidebar', contexts: CONTEXTS, title: 'Open side&bar' });
     create({ id: 'ls-page', contexts: CONTEXTS, title: 'Open &full page' });
 
@@ -215,6 +216,9 @@ export async function handleClick(info, tab) {
     switch (base) {
         case 'ls-sidebar':
             browser.sidebarAction.toggle().catch(() => {}); // Must be called straight from the click
+            return true;
+        case 'ls-panel':
+            browser.browserAction.openPopup().catch(() => {}); // Like the sidebar, only straight from the click
             return true;
         case 'ls-page':
             Action.openManager();

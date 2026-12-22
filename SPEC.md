@@ -151,6 +151,7 @@ License rules: the result stays GPL-3.0. Keep existing copyright notices. Keep M
   - **Roomy**: big section headings with "N windows · N tabs", bigger window names with a line under each ("5 tabs · open and saved"), a stack of the window's first three site icons instead of the count.
   - **Paper** (Claude's extra): warm paper colours (and a dark sepia), serif names and headings, italic accent section headings with a rule, dashed tab rails.
   - The extra parts (tiles, strip, line, site stack, section counts) are always rendered and hidden unless a look shows them.
+- Right-click → Live Sessions → **Open toolbar panel** (user request): `browserAction.openPopup()`, called straight from the click like Open sidebar.
 - Top bar: search, + Window, + Private, sort. Bottom bar: Full page/Sidebar, ⋯, Settings, Help. Each list is wrapped in `.listBox` (boxed in Soft panels).
 
 ## 5. Facts about Winger (v2.13.0, checked 2026-12-08)
